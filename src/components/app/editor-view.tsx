@@ -1,0 +1,372 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  FilePenLine,
+  FilePlus2,
+  FileText,
+  Loader2,
+  LockKeyhole,
+  Pencil,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { type PdfPage } from "@/lib/pdf";
+
+type EditorProps = {
+  pages: PdfPage[];
+  fileNames: string[];
+  outputName: string;
+  progress: string;
+  exporting: boolean;
+  error: string;
+  selectedCount: number;
+  onOutputName: (value: string) => void;
+  onAdd: () => void;
+  onClear: () => void;
+  onToggle: (id: string) => void;
+  onToggleAll: () => void;
+  onRotate: (id: string, delta: number) => void;
+  onRemove: (id: string) => void;
+  onDuplicate: (id: string) => void;
+  onAnnotate: (page: PdfPage) => void;
+  onPreview: (page: PdfPage) => void;
+  onExport: () => void;
+  onMove: (id: string, to: number) => void;
+};
+
+export function EditorView({
+  pages,
+  fileNames,
+  outputName,
+  progress,
+  exporting,
+  error,
+  selectedCount,
+  onOutputName,
+  onAdd,
+  onClear,
+  onToggle,
+  onToggleAll,
+  onRotate,
+  onRemove,
+  onDuplicate,
+  onAnnotate,
+  onPreview,
+  onExport,
+  onMove,
+}: EditorProps) {
+  const processing = progress !== "";
+  const allSelected = pages.length > 0 && selectedCount === pages.length;
+  const [editing, setEditing] = useState(false);
+  const [zoom, setZoom] = useState(220);
+  const [dragId, setDragId] = useState<string>();
+  const gridRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
+      setZoom((z) => Math.min(640, Math.max(120, z * Math.exp(-dy * 0.0015))));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [pages.length > 0]);
+  return (
+    <div className="mx-auto max-w-[1180px] px-5 py-10 sm:px-8 lg:px-10">
+      <div className="mb-8">
+        <span className="inline-flex items-center gap-2 text-xs font-bold uppercase text-primary">
+          <FilePenLine size={15} /> Editor
+        </span>
+        <h2 className="mt-3 text-3xl font-extrabold">Organize seu PDF</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Carregue PDFs ou imagens, gire, anote e selecione as páginas da nova versão.
+        </p>
+      </div>
+      <div className="grid items-start gap-5 lg:grid-cols-[1fr_340px]">
+        <section className="rounded-lg border border-border bg-card p-5 shadow-sm sm:p-7">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-bold">Páginas do documento</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {pages.length} {pages.length === 1 ? "página" : "páginas"} · segure Ctrl e use a
+                rodinha do mouse para zoom
+              </p>
+            </div>
+            {pages.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant={editing ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setEditing((v) => !v)}
+                >
+                  {editing ? <Check /> : <Pencil />} {editing ? "Concluir" : "Editar"}
+                </Button>
+                <Button variant="outline" size="sm" onClick={onAdd} disabled={processing}>
+                  <Plus /> Adicionar arquivos
+                </Button>
+                <Button variant="outline" size="sm" onClick={onToggleAll}>
+                  {allSelected ? <X /> : <Check />}{" "}
+                  {allSelected ? "Desmarcar todas" : "Selecionar todas"}
+                </Button>
+              </div>
+            )}
+          </div>
+          {editing && (
+            <p className="mb-4 rounded-md bg-accent p-3 text-xs font-semibold text-accent-foreground">
+              Modo edição: arraste as páginas ou use as setas para mudar a ordem. Também dá para
+              girar, anotar, duplicar e remover.
+            </p>
+          )}
+          {processing && (
+            <div
+              role="status"
+              className="mb-4 flex items-center gap-2 rounded-md bg-accent p-4 text-sm font-semibold text-accent-foreground"
+            >
+              <Loader2 className="animate-spin" size={16} /> {progress}
+            </div>
+          )}
+          {error && (
+            <div
+              role="alert"
+              className="mb-4 rounded-md bg-destructive/10 p-4 text-sm font-semibold text-destructive"
+            >
+              {error}
+            </div>
+          )}
+          {!processing && !pages.length && (
+            <button
+              onClick={onAdd}
+              className="flex min-h-56 w-full flex-col items-center justify-center rounded-lg border border-dashed border-input bg-muted/40 px-4 text-center text-muted-foreground transition hover:bg-accent"
+            >
+              <Upload size={32} />
+              <strong className="mt-4 text-sm text-foreground">
+                Escolha ou arraste arquivos para cá
+              </strong>
+              <span className="mt-1 text-xs">PDF, JPG, PNG ou WebP · vários de uma vez</span>
+            </button>
+          )}
+          {pages.length > 0 && (
+            <div
+              ref={gridRef}
+              className="grid gap-3"
+              style={{
+                gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(zoom)}px, 1fr))`,
+              }}
+            >
+              {pages.map((page, index) => (
+                <article
+                  key={page.id}
+                  draggable={editing}
+                  onDragStart={() => setDragId(page.id)}
+                  onDragOver={(e) => editing && e.preventDefault()}
+                  onDrop={() => {
+                    if (dragId) onMove(dragId, index);
+                    setDragId(undefined);
+                  }}
+                  className={`relative rounded-lg border p-3 ${page.checked ? "border-primary bg-accent/50" : "border-border"} ${editing ? "cursor-grab" : ""} ${dragId === page.id ? "opacity-50" : ""}`}
+                >
+                  {editing && (
+                    <span className="absolute left-2 top-2 z-10 rounded bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">
+                      {index + 1}
+                    </span>
+                  )}
+                  <button
+                    onClick={() => onPreview(page)}
+                    className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-md bg-muted"
+                    aria-label={`Ampliar ${page.name}`}
+                  >
+                    <img
+                      src={page.dataUrl}
+                      alt={page.name}
+                      draggable={false}
+                      className="max-h-full max-w-full object-contain transition-transform"
+                      style={{
+                        transform: `rotate(${page.rotation}deg)${page.rotation % 180 ? " scale(0.75)" : ""}`,
+                      }}
+                    />
+                  </button>
+                  {editing && (
+                    <div className="mt-2 flex flex-wrap justify-between gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        title="Mover para trás"
+                        aria-label="Mover para trás"
+                        disabled={index === 0}
+                        onClick={() => onMove(page.id, index - 1)}
+                      >
+                        <ChevronLeft />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        title="Girar à esquerda"
+                        aria-label="Girar à esquerda"
+                        onClick={() => onRotate(page.id, -90)}
+                      >
+                        <RotateCcw />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        title="Girar à direita"
+                        aria-label="Girar à direita"
+                        onClick={() => onRotate(page.id, 90)}
+                      >
+                        <RotateCw />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        title="Anotar página"
+                        aria-label="Anotar página"
+                        onClick={() => onAnnotate(page)}
+                      >
+                        <Pencil />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        title="Duplicar página"
+                        aria-label="Duplicar página"
+                        onClick={() => onDuplicate(page.id)}
+                      >
+                        <Copy />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive"
+                        title="Remover página"
+                        aria-label="Remover página"
+                        onClick={() => onRemove(page.id)}
+                      >
+                        <Trash2 />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        title="Mover para frente"
+                        aria-label="Mover para frente"
+                        disabled={index === pages.length - 1}
+                        onClick={() => onMove(page.id, index + 1)}
+                      >
+                        <ChevronRight />
+                      </Button>
+                    </div>
+                  )}
+                  <button
+                    onClick={() => onToggle(page.id)}
+                    className="mt-2 flex w-full items-center gap-2 text-left text-xs font-semibold"
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border ${page.checked ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}
+                    >
+                      {page.checked && <Check size={13} />}
+                    </span>
+                    <span className="truncate">{page.name}</span>
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+        <aside className="space-y-4">
+          <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-md bg-accent text-primary">
+                <FileText />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold">Seus documentos</h3>
+                <p className="text-xs text-muted-foreground">
+                  {fileNames.length
+                    ? `${fileNames.length} ${fileNames.length === 1 ? "arquivo carregado" : "arquivos carregados"}`
+                    : "Nenhum arquivo selecionado"}
+                </p>
+              </div>
+            </div>
+            {fileNames.length > 0 && (
+              <ul className="mt-4 max-h-40 space-y-1.5 overflow-auto text-xs">
+                {fileNames.map((name, index) => (
+                  <li
+                    key={`${name}-${index}`}
+                    className="flex items-center gap-2 truncate text-muted-foreground"
+                    title={name}
+                  >
+                    <FileText size={13} className="shrink-0 text-primary" />
+                    <span className="truncate">{name}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Button variant="outline" className="mt-4 w-full" onClick={onAdd} disabled={processing}>
+              <Plus /> {pages.length ? "Adicionar mais arquivos" : "Escolher arquivos"}
+            </Button>
+            {pages.length > 0 && (
+              <Button
+                variant="ghost"
+                className="mt-2 w-full"
+                onClick={onClear}
+                disabled={processing}
+              >
+                <Trash2 /> Limpar tudo
+              </Button>
+            )}
+          </section>
+          <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+            <h3 className="text-sm font-bold">Nova versão</h3>
+            <label
+              htmlFor="output-name"
+              className="mt-5 block text-xs font-semibold text-muted-foreground"
+            >
+              Nome do arquivo
+            </label>
+            <div className="mt-2 flex items-center rounded-md border border-input bg-background px-3 focus-within:ring-1 focus-within:ring-ring">
+              <input
+                id="output-name"
+                value={outputName}
+                onChange={(event) => onOutputName(event.target.value)}
+                className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none"
+              />
+              <span className="text-xs text-muted-foreground">.pdf</span>
+            </div>
+            <div className="my-5 flex justify-between border-y border-border py-4 text-xs">
+              <span className="text-muted-foreground">Páginas selecionadas</span>
+              <strong>
+                {selectedCount} de {pages.length}
+              </strong>
+            </div>
+            <Button
+              className="w-full"
+              disabled={!selectedCount || processing || exporting}
+              onClick={onExport}
+            >
+              {exporting ? <Loader2 className="animate-spin" /> : <FilePlus2 />}{" "}
+              {exporting ? "Gerando PDF..." : "Gerar novo PDF"}
+            </Button>
+            <p className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-muted-foreground">
+              <LockKeyhole size={12} /> Processamento seguro no navegador
+            </p>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

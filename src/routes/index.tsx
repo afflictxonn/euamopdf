@@ -1,54 +1,53 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { Highlighter, Pencil, Plus, RotateCcw, RotateCw, Save, Square, Trash2, Type, Undo2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   Check,
   ChevronLeft,
   ChevronRight,
-  FileImage,
+  Copy,
   FilePenLine,
   FilePlus2,
   FileText,
   HelpCircle,
+  Highlighter,
   Home,
-  ImagePlus,
+  Loader2,
   LockKeyhole,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  Save,
   Search,
   ShieldCheck,
   Sparkles,
+  Square,
+  Trash2,
+  Type,
+  Undo2,
   Upload,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { APP_NAME, BrandName, LogoMark } from "@/components/brand";
+import {
+  ACCEPTED_FILES,
+  exportPagesToPdf,
+  imageFileToPage,
+  isPdf,
+  isSupportedImage,
+  loadImage,
+  pdfFileToPages,
+  sanitizeFileName,
+  uid,
+  type PdfPage,
+} from "@/lib/pdf";
 
-type PdfPage = { id: string; name: string; dataUrl: string; checked: boolean; rotation: number };
+const DEFAULT_OUTPUT_NAME = "documento-editado";
 
-function loadImage(src: string) {
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
-}
-
-async function rotateImage(src: string, rotation: number) {
-  const img = await loadImage(src);
-  const r = ((rotation % 360) + 360) % 360;
-  const swap = r === 90 || r === 270;
-  const canvas = document.createElement("canvas");
-  canvas.width = swap ? img.height : img.width;
-  canvas.height = swap ? img.width : img.height;
-  const ctx = canvas.getContext("2d")!;
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.rotate((r * Math.PI) / 180);
-  ctx.drawImage(img, -img.width / 2, -img.height / 2);
-  return { url: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height };
-}
 type View = "home" | "editor" | "security";
 
 export const Route = createFileRoute("/")({
@@ -71,83 +70,120 @@ function Index() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [view, setView] = useState<View>("home");
   const [pages, setPages] = useState<PdfPage[]>([]);
-  const [fileName, setFileName] = useState("Nenhum arquivo selecionado");
-  const [outputName, setOutputName] = useState("documento-editado");
-  const [processing, setProcessing] = useState(false);
+  const [fileNames, setFileNames] = useState<string[]>([]);
+  const [outputName, setOutputName] = useState(DEFAULT_OUTPUT_NAME);
+  const [progress, setProgress] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<PdfPage>();
   const [annotating, setAnnotating] = useState<PdfPage>();
+  const [dropping, setDropping] = useState(false);
+  const dragDepth = useRef(0);
+  const busy = useRef(false);
 
+  const processing = progress !== "";
   const selectedCount = pages.filter((page) => page.checked).length;
 
   function openPicker() {
     setView("editor");
+    setMobileOpen(false);
     inputRef.current?.click();
   }
 
-  async function handleUpload(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? []);
-    if (!files.length) return;
+  async function processFiles(files: File[]) {
+    if (!files.length || busy.current) return;
     setView("editor");
-    setProcessing(true);
-    setError("");
-    try {
-      const pdfjs = await import("pdfjs-dist");
-      pdfjs.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.min.mjs`;
-      const extracted: PdfPage[] = [];
-      for (const file of files) {
-        const base = file.name.replace(/\.pdf$/i, "");
-        const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
-        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-          const page = await pdf.getPage(pageNumber);
-          const viewport = page.getViewport({ scale: 1.25 });
-          const canvas = document.createElement("canvas");
-          const context = canvas.getContext("2d");
-          if (!context) throw new Error("Canvas indisponível");
-          canvas.width = viewport.width;
-          canvas.height = viewport.height;
-          await page.render({ canvas, canvasContext: context, viewport }).promise;
-          extracted.push({
-            id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-            name: `${base}_p${String(pageNumber).padStart(2, "0")}.png`,
-            dataUrl: canvas.toDataURL("image/png"),
-            checked: true,
-            rotation: 0,
-          });
-        }
-      }
-      setFileName((current) => (pages.length ? `${current}, ${files.map((f) => f.name).join(", ")}` : files.map((f) => f.name).join(", ")));
-      setPages((items) => [...items, ...extracted]);
-    } catch {
-      setError("Não foi possível abrir este PDF. Tente outro arquivo válido.");
-    } finally {
-      setProcessing(false);
-      event.target.value = "";
+    setMobileOpen(false);
+    const supported = files.filter((file) => isPdf(file) || isSupportedImage(file));
+    const ignored = files.length - supported.length;
+    if (!supported.length) {
+      setError("Formato não suportado. Envie arquivos PDF, JPG, PNG ou WebP.");
+      return;
     }
+    busy.current = true;
+    setError("");
+    setProgress("Preparando arquivos...");
+    const loaded: string[] = [];
+    const failed: string[] = [];
+    for (const file of supported) {
+      try {
+        let newPages: PdfPage[];
+        if (isPdf(file)) {
+          newPages = await pdfFileToPages(file, setProgress);
+        } else {
+          setProgress(`Lendo ${file.name}`);
+          newPages = [await imageFileToPage(file)];
+        }
+        // Mostra as páginas de cada arquivo assim que ficam prontas.
+        setPages((items) => [...items, ...newPages]);
+        loaded.push(file.name);
+      } catch (err) {
+        console.error(err);
+        failed.push(file.name);
+      }
+    }
+    if (loaded.length) {
+      // Sugere o nome do primeiro arquivo para a nova versão.
+      if (!fileNames.length && outputName === DEFAULT_OUTPUT_NAME) {
+        setOutputName(`${sanitizeFileName(loaded[0]!.replace(/\.[^.]+$/, ""))}-editado`);
+      }
+      setFileNames((names) => [...names, ...loaded]);
+    }
+    const problems: string[] = [];
+    if (failed.length) problems.push(`Não foi possível abrir: ${failed.join(", ")}.`);
+    if (ignored) problems.push(`${ignored} arquivo(s) ignorado(s) por formato não suportado.`);
+    setError(problems.join(" "));
+    setProgress("");
+    busy.current = false;
+  }
+
+  function handleInput(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    void processFiles(files);
   }
 
   async function exportPdf() {
     const selected = pages.filter((page) => page.checked);
-    if (!selected.length) return;
-    const { jsPDF } = await import("jspdf");
-    const pdf = new jsPDF({ unit: "px", format: "a4" });
-    for (let index = 0; index < selected.length; index += 1) {
-      const { url, width: iw, height: ih } = await rotateImage(selected[index]!.dataUrl, selected[index]!.rotation);
-      const landscape = iw > ih;
-      if (index) pdf.addPage("a4", landscape ? "landscape" : "portrait");
-      else if (landscape) { pdf.deletePage(1); pdf.addPage("a4", "landscape"); }
-      const pw = pdf.internal.pageSize.getWidth();
-      const ph = pdf.internal.pageSize.getHeight();
-      const scale = Math.min((pw - 40) / iw, (ph - 40) / ih);
-      const w = iw * scale;
-      const h = ih * scale;
-      pdf.addImage(url, "PNG", (pw - w) / 2, (ph - h) / 2, w, h);
+    if (!selected.length || exporting) return;
+    setExporting(true);
+    setError("");
+    try {
+      await exportPagesToPdf(selected, outputName || DEFAULT_OUTPUT_NAME);
+    } catch (err) {
+      console.error(err);
+      setError("Não foi possível gerar o PDF. Tente novamente.");
+    } finally {
+      setExporting(false);
     }
-    pdf.save(`${outputName.trim() || "documento-editado"}.pdf`);
   }
 
-  function addFiles() {
-    inputRef.current?.click();
+  function clearAll() {
+    setPages([]);
+    setFileNames([]);
+    setError("");
+    setOutputName(DEFAULT_OUTPUT_NAME);
+  }
+
+  function duplicatePage(id: string) {
+    setPages((items) => {
+      const index = items.findIndex((page) => page.id === id);
+      if (index < 0) return items;
+      const next = [...items];
+      next.splice(index + 1, 0, { ...items[index]!, id: uid() });
+      return next;
+    });
+  }
+
+  function movePage(id: string, to: number) {
+    setPages((items) => {
+      const from = items.findIndex((p) => p.id === id);
+      if (from < 0 || to < 0 || to >= items.length) return items;
+      const next = [...items];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved!);
+      return next;
+    });
   }
 
   function chooseView(next: View) {
@@ -155,8 +191,34 @@ function Index() {
     setMobileOpen(false);
   }
 
+  // Arrastar arquivos do computador para qualquer ponto da página.
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+  const dropHandlers = {
+    onDragEnter: (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current += 1;
+      setDropping(true);
+    },
+    onDragOver: (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (!dragDepth.current) setDropping(false);
+    },
+    onDrop: (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current = 0;
+      setDropping(false);
+      void processFiles(Array.from(e.dataTransfer.files));
+    },
+  };
+
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <main className="min-h-screen bg-background text-foreground" {...dropHandlers}>
       <aside className={`fixed inset-y-0 left-0 z-40 border-r border-sidebar-border bg-sidebar transition-[width,transform] duration-300 ${sidebarOpen ? "w-[264px]" : "w-[82px]"} ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
         <div className={`flex h-[76px] items-center border-b border-sidebar-border ${sidebarOpen ? "justify-between px-5" : "justify-center px-3"}`}>
           {sidebarOpen && <div className="flex items-center gap-2.5"><LogoMark className="h-9 w-9" /><BrandName className="text-xl" /></div>}
@@ -200,13 +262,42 @@ function Index() {
         {view === "home" ? (
           <HomeView onEdit={openPicker} />
         ) : view === "editor" ? (
-          <EditorView pages={pages} fileName={fileName} outputName={outputName} processing={processing} error={error} selectedCount={selectedCount} onOutputName={setOutputName} onUpload={openPicker} onAdd={addFiles} onClear={() => { setPages([]); setFileName("Nenhum arquivo selecionado"); }} onToggle={(id) => setPages((items) => items.map((page) => page.id === id ? { ...page, checked: !page.checked } : page))} onToggleAll={() => setPages((items) => items.map((page) => ({ ...page, checked: selectedCount !== items.length })))} onRotate={(id, delta) => setPages((items) => items.map((page) => page.id === id ? { ...page, rotation: (page.rotation + delta + 360) % 360 } : page))} onRemove={(id) => setPages((items) => items.filter((page) => page.id !== id))} onAnnotate={setAnnotating} onPreview={setPreview} onExport={exportPdf} onMove={(id, to) => setPages((items) => { const from = items.findIndex((p) => p.id === id); if (from < 0 || to < 0 || to >= items.length) return items; const next = [...items]; const [moved] = next.splice(from, 1); next.splice(to, 0, moved!); return next; })} />
+          <EditorView
+            pages={pages}
+            fileNames={fileNames}
+            outputName={outputName}
+            progress={progress}
+            exporting={exporting}
+            error={error}
+            selectedCount={selectedCount}
+            onOutputName={setOutputName}
+            onAdd={openPicker}
+            onClear={clearAll}
+            onToggle={(id) => setPages((items) => items.map((page) => (page.id === id ? { ...page, checked: !page.checked } : page)))}
+            onToggleAll={() => setPages((items) => items.map((page) => ({ ...page, checked: selectedCount !== items.length })))}
+            onRotate={(id, delta) => setPages((items) => items.map((page) => (page.id === id ? { ...page, rotation: (page.rotation + delta + 360) % 360 } : page)))}
+            onRemove={(id) => setPages((items) => items.filter((page) => page.id !== id))}
+            onDuplicate={duplicatePage}
+            onAnnotate={setAnnotating}
+            onPreview={setPreview}
+            onExport={exportPdf}
+            onMove={movePage}
+          />
         ) : (
           <SecurityView />
         )}
       </section>
 
-      <input ref={inputRef} type="file" accept="application/pdf" multiple onChange={handleUpload} className="sr-only" />
+      <input ref={inputRef} type="file" accept={ACCEPTED_FILES} multiple onChange={handleInput} className="sr-only" tabIndex={-1} aria-hidden="true" />
+      {dropping && (
+        <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center bg-primary/10 p-6 backdrop-blur-[2px]">
+          <div className="flex flex-col items-center rounded-xl border-2 border-dashed border-primary bg-card px-10 py-8 text-center shadow-xl">
+            <Upload className="text-primary" size={36} />
+            <strong className="mt-3 text-lg">Solte para adicionar</strong>
+            <span className="mt-1 text-sm text-muted-foreground">PDF, JPG, PNG ou WebP</span>
+          </div>
+        </div>
+      )}
       {preview && <PreviewDialog page={preview} onClose={() => setPreview(undefined)} />}
       {annotating && <AnnotateDialog page={annotating} onClose={() => setAnnotating(undefined)} onSave={(dataUrl) => { setPages((items) => items.map((p) => p.id === annotating.id ? { ...p, dataUrl } : p)); setAnnotating(undefined); }} />}
     </main>
@@ -238,7 +329,27 @@ function HomeView({ onEdit }: { onEdit: () => void }) {
   </div>;
 }
 
-type EditorProps = { pages: PdfPage[]; fileName: string; outputName: string; processing: boolean; error: string; selectedCount: number; onOutputName: (value: string) => void; onUpload: () => void; onAdd: () => void; onClear: () => void; onToggle: (id: string) => void; onToggleAll: () => void; onRotate: (id: string, delta: number) => void; onRemove: (id: string) => void; onAnnotate: (page: PdfPage) => void; onPreview: (page: PdfPage) => void; onExport: () => void; onMove: (id: string, to: number) => void };
+type EditorProps = {
+  pages: PdfPage[];
+  fileNames: string[];
+  outputName: string;
+  progress: string;
+  exporting: boolean;
+  error: string;
+  selectedCount: number;
+  onOutputName: (value: string) => void;
+  onAdd: () => void;
+  onClear: () => void;
+  onToggle: (id: string) => void;
+  onToggleAll: () => void;
+  onRotate: (id: string, delta: number) => void;
+  onRemove: (id: string) => void;
+  onDuplicate: (id: string) => void;
+  onAnnotate: (page: PdfPage) => void;
+  onPreview: (page: PdfPage) => void;
+  onExport: () => void;
+  onMove: (id: string, to: number) => void;
+};
 
 function SecurityView() {
   return <div className="mx-auto max-w-[1180px] px-5 py-10 sm:px-8 lg:px-10 lg:py-16">
@@ -282,7 +393,9 @@ function SecurityCard({ icon, title, description }: { icon: React.ReactNode; tit
   </article>;
 }
 
-function EditorView({ pages, fileName, outputName, processing, error, selectedCount, onOutputName, onUpload, onAdd, onClear, onToggle, onToggleAll, onRotate, onRemove, onAnnotate, onPreview, onExport, onMove }: EditorProps) {
+function EditorView({ pages, fileNames, outputName, progress, exporting, error, selectedCount, onOutputName, onAdd, onClear, onToggle, onToggleAll, onRotate, onRemove, onDuplicate, onAnnotate, onPreview, onExport, onMove }: EditorProps) {
+  const processing = progress !== "";
+  const allSelected = pages.length > 0 && selectedCount === pages.length;
   const [editing, setEditing] = useState(false);
   const [zoom, setZoom] = useState(220);
   const [dragId, setDragId] = useState<string>();
@@ -300,14 +413,14 @@ function EditorView({ pages, fileName, outputName, processing, error, selectedCo
     return () => el.removeEventListener("wheel", onWheel);
   }, [pages.length > 0]);
   return <div className="mx-auto max-w-[1180px] px-5 py-10 sm:px-8 lg:px-10">
-    <div className="mb-8"><span className="inline-flex items-center gap-2 text-xs font-bold uppercase text-primary"><FilePenLine size={15} /> Editor</span><h2 className="mt-3 text-3xl font-extrabold">Organize seu PDF</h2><p className="mt-2 text-sm text-muted-foreground">Carregue um ou mais arquivos, gire, anote e selecione as páginas da nova versão.</p></div>
+    <div className="mb-8"><span className="inline-flex items-center gap-2 text-xs font-bold uppercase text-primary"><FilePenLine size={15} /> Editor</span><h2 className="mt-3 text-3xl font-extrabold">Organize seu PDF</h2><p className="mt-2 text-sm text-muted-foreground">Carregue PDFs ou imagens, gire, anote e selecione as páginas da nova versão.</p></div>
     <div className="grid items-start gap-5 lg:grid-cols-[1fr_340px]">
       <section className="rounded-lg border border-border bg-card p-5 shadow-sm sm:p-7">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-bold">Páginas do documento</h3><p className="mt-1 text-xs text-muted-foreground">{pages.length} páginas encontradas · segure Ctrl e use a rodinha do mouse para zoom</p></div>{pages.length > 0 && <div className="flex flex-wrap items-center gap-2"><Button variant={editing ? "default" : "outline"} size="sm" onClick={() => setEditing((v) => !v)}>{editing ? <Check /> : <Pencil />} {editing ? "Concluir" : "Editar"}</Button><Button variant="outline" size="sm" onClick={onAdd}><Plus /> Adicionar PDF</Button><Button variant="outline" size="sm" onClick={onToggleAll}><Check /> Selecionar todas</Button></div>}</div>
-        {editing && <p className="mb-4 rounded-md bg-accent p-3 text-xs font-semibold text-accent-foreground">Modo edição: arraste as páginas ou use as setas para mudar a ordem.</p>}
-        {processing && <div className="mb-4 rounded-md bg-accent p-4 text-sm font-semibold text-accent-foreground">Lendo páginas do PDF...</div>}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-bold">Páginas do documento</h3><p className="mt-1 text-xs text-muted-foreground">{pages.length} {pages.length === 1 ? "página" : "páginas"} · segure Ctrl e use a rodinha do mouse para zoom</p></div>{pages.length > 0 && <div className="flex flex-wrap items-center gap-2"><Button variant={editing ? "default" : "outline"} size="sm" onClick={() => setEditing((v) => !v)}>{editing ? <Check /> : <Pencil />} {editing ? "Concluir" : "Editar"}</Button><Button variant="outline" size="sm" onClick={onAdd} disabled={processing}><Plus /> Adicionar arquivos</Button><Button variant="outline" size="sm" onClick={onToggleAll}>{allSelected ? <X /> : <Check />} {allSelected ? "Desmarcar todas" : "Selecionar todas"}</Button></div>}</div>
+        {editing && <p className="mb-4 rounded-md bg-accent p-3 text-xs font-semibold text-accent-foreground">Modo edição: arraste as páginas ou use as setas para mudar a ordem. Também dá para girar, anotar, duplicar e remover.</p>}
+        {processing && <div role="status" className="mb-4 flex items-center gap-2 rounded-md bg-accent p-4 text-sm font-semibold text-accent-foreground"><Loader2 className="animate-spin" size={16} /> {progress}</div>}
         {error && <div role="alert" className="mb-4 rounded-md bg-destructive/10 p-4 text-sm font-semibold text-destructive">{error}</div>}
-        {!processing && !pages.length && <button onClick={onUpload} className="flex min-h-56 w-full flex-col items-center justify-center rounded-lg border border-dashed border-input bg-muted/40 text-muted-foreground transition hover:bg-accent"><Upload size={32} /><strong className="mt-4 text-sm text-foreground">Escolher arquivos PDF</strong><span className="mt-1 text-xs">Você pode selecionar vários de uma vez</span></button>}
+        {!processing && !pages.length && <button onClick={onAdd} className="flex min-h-56 w-full flex-col items-center justify-center rounded-lg border border-dashed border-input bg-muted/40 px-4 text-center text-muted-foreground transition hover:bg-accent"><Upload size={32} /><strong className="mt-4 text-sm text-foreground">Escolha ou arraste arquivos para cá</strong><span className="mt-1 text-xs">PDF, JPG, PNG ou WebP · vários de uma vez</span></button>}
         {pages.length > 0 && <div ref={gridRef} className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(zoom)}px, 1fr))` }}>{pages.map((page, index) => <article key={page.id} draggable={editing} onDragStart={() => setDragId(page.id)} onDragOver={(e) => editing && e.preventDefault()} onDrop={() => { if (dragId) onMove(dragId, index); setDragId(undefined); }} className={`relative rounded-lg border p-3 ${page.checked ? "border-primary bg-accent/50" : "border-border"} ${editing ? "cursor-grab" : ""} ${dragId === page.id ? "opacity-50" : ""}`}>
           {editing && <span className="absolute left-2 top-2 z-10 rounded bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">{index + 1}</span>}
           <button onClick={() => onPreview(page)} className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-md bg-muted" aria-label={`Ampliar ${page.name}`}><img src={page.dataUrl} alt={page.name} draggable={false} className="max-h-full max-w-full object-contain transition-transform" style={{ transform: `rotate(${page.rotation}deg)${page.rotation % 180 ? " scale(0.75)" : ""}` }} /></button>
@@ -316,6 +429,7 @@ function EditorView({ pages, fileName, outputName, processing, error, selectedCo
             <Button variant="ghost" size="icon" className="h-8 w-8" title="Girar à esquerda" aria-label="Girar à esquerda" onClick={() => onRotate(page.id, -90)}><RotateCcw /></Button>
             <Button variant="ghost" size="icon" className="h-8 w-8" title="Girar à direita" aria-label="Girar à direita" onClick={() => onRotate(page.id, 90)}><RotateCw /></Button>
             <Button variant="ghost" size="icon" className="h-8 w-8" title="Anotar página" aria-label="Anotar página" onClick={() => onAnnotate(page)}><Pencil /></Button>
+            <Button variant="ghost" size="icon" className="h-8 w-8" title="Duplicar página" aria-label="Duplicar página" onClick={() => onDuplicate(page.id)}><Copy /></Button>
             <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" title="Remover página" aria-label="Remover página" onClick={() => onRemove(page.id)}><Trash2 /></Button>
             <Button variant="ghost" size="icon" className="h-8 w-8" title="Mover para frente" aria-label="Mover para frente" disabled={index === pages.length - 1} onClick={() => onMove(page.id, index + 1)}><ChevronRight /></Button>
           </div>}
@@ -323,8 +437,8 @@ function EditorView({ pages, fileName, outputName, processing, error, selectedCo
         </article>)}</div>}
       </section>
       <aside className="space-y-4">
-        <section className="rounded-lg border border-border bg-card p-5 shadow-sm"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-md bg-accent text-primary"><FileText /></span><div className="min-w-0"><h3 className="text-sm font-bold">Seus documentos</h3><p className="truncate text-xs text-muted-foreground" title={fileName}>{fileName}</p></div></div><Button variant="outline" className="mt-4 w-full" onClick={pages.length ? onAdd : onUpload}><Plus /> Adicionar mais um PDF</Button>{pages.length > 0 && <Button variant="ghost" className="mt-2 w-full" onClick={onClear}><Trash2 /> Limpar tudo</Button>}</section>
-        <section className="rounded-lg border border-border bg-card p-5 shadow-sm"><h3 className="text-sm font-bold">Nova versão</h3><label htmlFor="output-name" className="mt-5 block text-xs font-semibold text-muted-foreground">Nome do arquivo</label><div className="mt-2 flex items-center rounded-md border border-input bg-background px-3 focus-within:ring-1 focus-within:ring-ring"><input id="output-name" value={outputName} onChange={(event) => onOutputName(event.target.value)} className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none" /><span className="text-xs text-muted-foreground">.pdf</span></div><div className="my-5 flex justify-between border-y border-border py-4 text-xs"><span className="text-muted-foreground">Páginas selecionadas</span><strong>{selectedCount} de {pages.length}</strong></div><Button className="w-full" disabled={!selectedCount || processing} onClick={onExport}><FilePlus2 /> Gerar novo PDF</Button><p className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-muted-foreground"><LockKeyhole size={12} /> Processamento seguro no navegador</p></section>
+        <section className="rounded-lg border border-border bg-card p-5 shadow-sm"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-md bg-accent text-primary"><FileText /></span><div className="min-w-0"><h3 className="text-sm font-bold">Seus documentos</h3><p className="text-xs text-muted-foreground">{fileNames.length ? `${fileNames.length} ${fileNames.length === 1 ? "arquivo carregado" : "arquivos carregados"}` : "Nenhum arquivo selecionado"}</p></div></div>{fileNames.length > 0 && <ul className="mt-4 max-h-40 space-y-1.5 overflow-auto text-xs">{fileNames.map((name, index) => <li key={`${name}-${index}`} className="flex items-center gap-2 truncate text-muted-foreground" title={name}><FileText size={13} className="shrink-0 text-primary" /><span className="truncate">{name}</span></li>)}</ul>}<Button variant="outline" className="mt-4 w-full" onClick={onAdd} disabled={processing}><Plus /> {pages.length ? "Adicionar mais arquivos" : "Escolher arquivos"}</Button>{pages.length > 0 && <Button variant="ghost" className="mt-2 w-full" onClick={onClear} disabled={processing}><Trash2 /> Limpar tudo</Button>}</section>
+        <section className="rounded-lg border border-border bg-card p-5 shadow-sm"><h3 className="text-sm font-bold">Nova versão</h3><label htmlFor="output-name" className="mt-5 block text-xs font-semibold text-muted-foreground">Nome do arquivo</label><div className="mt-2 flex items-center rounded-md border border-input bg-background px-3 focus-within:ring-1 focus-within:ring-ring"><input id="output-name" value={outputName} onChange={(event) => onOutputName(event.target.value)} className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none" /><span className="text-xs text-muted-foreground">.pdf</span></div><div className="my-5 flex justify-between border-y border-border py-4 text-xs"><span className="text-muted-foreground">Páginas selecionadas</span><strong>{selectedCount} de {pages.length}</strong></div><Button className="w-full" disabled={!selectedCount || processing || exporting} onClick={onExport}>{exporting ? <Loader2 className="animate-spin" /> : <FilePlus2 />} {exporting ? "Gerando PDF..." : "Gerar novo PDF"}</Button><p className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-muted-foreground"><LockKeyhole size={12} /> Processamento seguro no navegador</p></section>
       </aside>
     </div>
   </div>;
@@ -436,13 +550,14 @@ function PreviewDialog({ page, onClose }: { page: PdfPage; onClose: () => void }
 }
 
 type Tool = "pen" | "highlight" | "rect" | "text";
+const MAX_UNDO = 20;
 
 function AnnotateDialog({ page, onClose, onSave }: { page: PdfPage; onClose: () => void; onSave: (dataUrl: string) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const history = useRef<ImageData[]>([]);
-  const start = useRef<{ x: number; y: number; snap: ImageData } | null>(null);
+  const start = useRef<{ x: number; y: number; snap: ImageData; scale: number } | null>(null);
   const [tool, setTool] = useState<Tool>("pen");
-  const [color, setColor] = useState("#e11d48");
+  const [color, setColor] = useState("#AA0000");
   const [size, setSize] = useState(4);
   const [text, setText] = useState("Texto");
 
@@ -456,22 +571,42 @@ function AnnotateDialog({ page, onClose, onSave }: { page: PdfPage; onClose: () 
     });
   }, [page.dataUrl]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        undo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   function point(event: ReactPointerEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
-    return { x: ((event.clientX - rect.left) / rect.width) * canvas.width, y: ((event.clientY - rect.top) / rect.height) * canvas.height };
+    // scale: pixels do canvas por pixel da tela — mantém traço e texto com o
+    // mesmo tamanho visual, qualquer que seja a resolução da página.
+    return { x: ((event.clientX - rect.left) / rect.width) * canvas.width, y: ((event.clientY - rect.top) / rect.height) * canvas.height, scale: canvas.width / rect.width };
+  }
+
+  function pushHistory(snap: ImageData) {
+    history.current.push(snap);
+    // Cada snapshot ocupa vários MB; guarda só os últimos passos.
+    if (history.current.length > MAX_UNDO) history.current.shift();
   }
 
   function down(event: ReactPointerEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current!;
     const ctx = canvas.getContext("2d")!;
-    const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    history.current.push(snap);
     const p = point(event);
+    if (tool === "text" && !text.trim()) return;
+    const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    pushHistory(snap);
     if (tool === "text") {
-      if (!text.trim()) return;
       ctx.fillStyle = color;
-      ctx.font = `bold ${size * 6}px Manrope, sans-serif`;
+      ctx.font = `bold ${size * 6 * p.scale}px Manrope, sans-serif`;
       ctx.textBaseline = "top";
       ctx.fillText(text, p.x, p.y);
       return;
@@ -486,12 +621,13 @@ function AnnotateDialog({ page, onClose, onSave }: { page: PdfPage; onClose: () 
     if (!start.current) return;
     const ctx = canvasRef.current!.getContext("2d")!;
     const p = point(event);
+    const lineWidth = size * start.current.scale;
     ctx.strokeStyle = color;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     if (tool === "rect") {
       ctx.putImageData(start.current.snap, 0, 0);
-      ctx.lineWidth = size;
+      ctx.lineWidth = lineWidth;
       ctx.globalAlpha = 1;
       ctx.strokeRect(start.current.x, start.current.y, p.x - start.current.x, p.y - start.current.y);
       return;
@@ -504,7 +640,7 @@ function AnnotateDialog({ page, onClose, onSave }: { page: PdfPage; onClose: () 
       ctx.globalAlpha = 1;
       return;
     }
-    ctx.lineWidth = size;
+    ctx.lineWidth = lineWidth;
     ctx.lineTo(p.x, p.y);
     ctx.stroke();
   }
@@ -534,7 +670,7 @@ function AnnotateDialog({ page, onClose, onSave }: { page: PdfPage; onClose: () 
       <Button size="sm" variant="outline" onClick={undo}><Undo2 /> Desfazer</Button>
       <div className="ml-auto flex gap-2">
         <Button size="sm" variant="ghost" onClick={onClose}><X /> Cancelar</Button>
-        <Button size="sm" onClick={() => onSave(canvasRef.current!.toDataURL("image/png"))}><Save /> Salvar</Button>
+        <Button size="sm" onClick={() => onSave(canvasRef.current!.toDataURL("image/jpeg", 0.9))}><Save /> Salvar</Button>
       </div>
     </div>
     <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">

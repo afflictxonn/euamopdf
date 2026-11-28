@@ -7,10 +7,13 @@ para servidor nenhum.
 ## Funcionalidades
 
 - **Juntar PDFs** — carregue vários arquivos e monte um único documento.
-- **Organizar páginas** — arraste para reordenar ou remova páginas.
+- **Imagens para PDF** — JPG, PNG e WebP viram páginas do documento.
+- **Arrastar e soltar** — solte arquivos em qualquer ponto da página.
+- **Organizar páginas** — arraste para reordenar, duplique ou remova páginas.
 - **Girar páginas** — 90° para a esquerda ou para a direita.
 - **Anotar** — caneta, marca-texto, retângulo e texto sobre a página.
 - **Selecionar páginas** — escolha só as páginas que vão para o novo arquivo.
+- **Tamanho original** — cada página mantém o tamanho e a orientação do PDF de origem.
 - **Privacidade** — o processamento acontece em memória, no seu dispositivo.
 
 ## Rodando localmente

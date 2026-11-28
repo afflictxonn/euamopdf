@@ -8,9 +8,12 @@ import {
   FilePenLine,
   FilePlus2,
   FileText,
+  Files,
   HelpCircle,
   Highlighter,
   Home,
+  ImagePlus,
+  Layers,
   Loader2,
   LockKeyhole,
   Menu,
@@ -21,7 +24,6 @@ import {
   RotateCcw,
   RotateCw,
   Save,
-  Search,
   ShieldCheck,
   Sparkles,
   Square,
@@ -32,7 +34,9 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { APP_NAME, BrandName, LogoMark } from "@/components/brand";
+import { ThemeToggle } from "@/components/theme-toggle";
 import {
   ACCEPTED_FILES,
   exportPagesToPdf,
@@ -78,6 +82,7 @@ function Index() {
   const [preview, setPreview] = useState<PdfPage>();
   const [annotating, setAnnotating] = useState<PdfPage>();
   const [dropping, setDropping] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const dragDepth = useRef(0);
   const busy = useRef(false);
 
@@ -228,8 +233,7 @@ function Index() {
         </div>
 
         <div className="px-4 pt-5">
-          {sidebarOpen && <label className="flex h-10 items-center gap-2 rounded-md border border-input bg-background px-3 text-muted-foreground"><Search size={15} /><input aria-label="Pesquisar" placeholder="Pesquisar..." className="min-w-0 flex-1 bg-transparent text-xs outline-none" /></label>}
-          {sidebarOpen && <p className="px-2 pt-7 text-[10px] font-bold uppercase text-muted-foreground">Módulos</p>}
+          {sidebarOpen && <p className="px-2 pt-2 text-[10px] font-bold uppercase text-muted-foreground">Módulos</p>}
           <nav className="mt-2 space-y-1">
             <NavButton active={view === "home"} compact={!sidebarOpen} icon={<Home />} label="Início" onClick={() => chooseView("home")} />
             <NavButton active={view === "editor"} compact={!sidebarOpen} icon={<FilePenLine />} label="Editar PDF" onClick={() => chooseView("editor")} />
@@ -246,7 +250,7 @@ function Index() {
         </div>
       </aside>
 
-      {mobileOpen && <button className="fixed inset-0 z-30 bg-foreground/20 lg:hidden" aria-label="Fechar menu" onClick={() => setMobileOpen(false)} />}
+      {mobileOpen && <button className="fixed inset-0 z-30 bg-black/40 lg:hidden" aria-label="Fechar menu" onClick={() => setMobileOpen(false)} />}
 
       <section className={`transition-[margin] duration-300 ${sidebarOpen ? "lg:ml-[264px]" : "lg:ml-[82px]"}`}>
         <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur">
@@ -255,12 +259,15 @@ function Index() {
               <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Abrir menu"><Menu /></Button>
               <div><p className="text-[10px] font-bold uppercase text-primary">{APP_NAME} / {view === "home" ? "início" : view === "editor" ? "documentos" : "segurança"}</p><h1 className="mt-1 text-lg font-extrabold sm:text-xl">{view === "home" ? "Visão geral" : view === "editor" ? "Editar PDF" : "Segurança"}</h1></div>
             </div>
-            <Button variant="outline" size="sm"><HelpCircle /> <span className="hidden sm:inline">Ajuda</span></Button>
+            <div className="flex items-center gap-2">
+              <ThemeToggle />
+              <Button variant="outline" size="sm" onClick={() => setHelpOpen(true)}><HelpCircle /> <span className="hidden sm:inline">Ajuda</span></Button>
+            </div>
           </div>
         </header>
 
         {view === "home" ? (
-          <HomeView onEdit={openPicker} />
+          <HomeView onEdit={openPicker} onSecurity={() => chooseView("security")} />
         ) : view === "editor" ? (
           <EditorView
             pages={pages}
@@ -284,7 +291,7 @@ function Index() {
             onMove={movePage}
           />
         ) : (
-          <SecurityView />
+          <SecurityView onEdit={openPicker} />
         )}
       </section>
 
@@ -298,6 +305,7 @@ function Index() {
           </div>
         </div>
       )}
+      <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
       {preview && <PreviewDialog page={preview} onClose={() => setPreview(undefined)} />}
       {annotating && <AnnotateDialog page={annotating} onClose={() => setAnnotating(undefined)} onSave={(dataUrl) => { setPages((items) => items.map((p) => p.id === annotating.id ? { ...p, dataUrl } : p)); setAnnotating(undefined); }} />}
     </main>
@@ -308,13 +316,21 @@ function NavButton({ active = false, compact, icon, label, onClick }: { active?:
   return <Button variant={active ? "secondary" : "ghost"} className={`w-full ${compact ? "justify-center px-0" : "justify-start"}`} onClick={onClick} title={compact ? label : undefined}>{icon}{!compact && <span>{label}</span>}</Button>;
 }
 
-function HomeView({ onEdit }: { onEdit: () => void }) {
+const FEATURES = [
+  { icon: <Files />, title: "Juntar PDFs", description: "Combine vários arquivos em um único documento." },
+  { icon: <Layers />, title: "Organizar páginas", description: "Reordene, duplique ou remova páginas arrastando." },
+  { icon: <RotateCw />, title: "Girar páginas", description: "Corrija páginas de lado ou de cabeça para baixo." },
+  { icon: <Pencil />, title: "Anotar", description: "Destaque trechos, desenhe e escreva sobre a página." },
+  { icon: <ImagePlus />, title: "Imagens para PDF", description: "Transforme fotos JPG, PNG ou WebP em PDF." },
+];
+
+function HomeView({ onEdit, onSecurity }: { onEdit: () => void; onSecurity: () => void }) {
   return <div className="mx-auto max-w-[1180px] px-5 py-10 sm:px-8 lg:px-10 lg:py-16">
     <section className="grid min-h-[440px] items-center gap-10 overflow-hidden rounded-lg border border-border bg-card px-7 py-10 shadow-sm sm:px-12 lg:grid-cols-[1.05fr_.95fr] lg:px-16">
       <div className="animate-welcome">
         <span className="inline-flex items-center gap-2 text-xs font-bold uppercase text-primary"><Sparkles size={15} /> Seu espaço de documentos</span>
         <h2 className="mt-5 max-w-xl text-4xl font-extrabold leading-tight sm:text-5xl">Seus PDFs, do jeito que você precisa</h2>
-        <p className="mt-5 max-w-xl text-base leading-7 text-muted-foreground">Edite seus arquivos PDF de forma simples: carregue um documento, escolha as páginas que deseja manter e gere uma nova versão pronta para baixar.</p>
+        <p className="mt-5 max-w-xl text-base leading-7 text-muted-foreground">Junte, organize, gire e anote seus PDFs de forma simples. Clique no botão abaixo ou arraste os arquivos para qualquer lugar desta página — tudo acontece no seu navegador.</p>
         <Button variant="hero" size="hero" className="mt-8 w-full sm:w-auto" onClick={onEdit}><FilePenLine /> Editar PDF <ChevronRight /></Button>
       </div>
       <div className="relative mx-auto flex h-[310px] w-full max-w-[420px] items-center justify-center" aria-hidden="true">
@@ -326,7 +342,61 @@ function HomeView({ onEdit }: { onEdit: () => void }) {
         </div>
       </div>
     </section>
+
+    <section className="mt-10" aria-labelledby="tools-title">
+      <h3 id="tools-title" className="text-lg font-bold">O que você pode fazer</h3>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {FEATURES.map((feature) => <FeatureCard key={feature.title} {...feature} onClick={onEdit} />)}
+        <FeatureCard icon={<LockKeyhole />} title="100% privado" description="Nada é enviado para servidores. Veja como protegemos seus arquivos." onClick={onSecurity} />
+      </div>
+    </section>
   </div>;
+}
+
+function FeatureCard({ icon, title, description, onClick }: { icon: React.ReactNode; title: string; description: string; onClick: () => void }) {
+  return <button onClick={onClick} className="group flex items-start gap-4 rounded-lg border border-border bg-card p-5 text-left shadow-sm transition hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-accent text-primary transition group-hover:bg-primary group-hover:text-primary-foreground [&_svg]:size-5">{icon}</span>
+    <span><strong className="block text-sm font-bold">{title}</strong><span className="mt-1 block text-xs leading-5 text-muted-foreground">{description}</span></span>
+  </button>;
+}
+
+function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const steps = [
+    "Clique em “Editar PDF” ou arraste PDFs e imagens para a página.",
+    "Use “Editar” para reordenar, girar, anotar, duplicar ou remover páginas.",
+    "Marque as páginas que devem ir para o novo arquivo.",
+    "Dê um nome ao arquivo e clique em “Gerar novo PDF”.",
+  ];
+  const shortcuts: [string, string][] = [
+    ["Ctrl + rodinha", "Zoom na grade de páginas"],
+    ["Clique na página", "Ampliar a página"],
+    ["Rodinha / arrastar", "Zoom e mover na página ampliada"],
+    ["Ctrl + Z", "Desfazer na anotação"],
+    ["Esc", "Fechar visualização ou anotação"],
+  ];
+  return <Dialog open={open} onOpenChange={onOpenChange}>
+    <DialogContent className="max-h-[90vh] overflow-auto">
+      <DialogHeader>
+        <DialogTitle>Como usar o {APP_NAME}</DialogTitle>
+        <DialogDescription>Tudo roda no seu navegador: seus arquivos não são enviados para nenhum servidor.</DialogDescription>
+      </DialogHeader>
+      <ol className="space-y-3">
+        {steps.map((step, index) => <li key={index} className="flex gap-3 text-sm">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{index + 1}</span>
+          <span className="pt-0.5 text-muted-foreground">{step}</span>
+        </li>)}
+      </ol>
+      <div>
+        <h4 className="text-sm font-bold">Atalhos</h4>
+        <dl className="mt-2 divide-y divide-border text-sm">
+          {shortcuts.map(([keys, action]) => <div key={keys} className="flex items-center justify-between gap-4 py-2">
+            <dt><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-sans text-xs font-semibold">{keys}</kbd></dt>
+            <dd className="text-right text-muted-foreground">{action}</dd>
+          </div>)}
+        </dl>
+      </div>
+    </DialogContent>
+  </Dialog>;
 }
 
 type EditorProps = {
@@ -351,7 +421,7 @@ type EditorProps = {
   onMove: (id: string, to: number) => void;
 };
 
-function SecurityView() {
+function SecurityView({ onEdit }: { onEdit: () => void }) {
   return <div className="mx-auto max-w-[1180px] px-5 py-10 sm:px-8 lg:px-10 lg:py-16">
     <section className="mb-8">
       <span className="inline-flex items-center gap-2 text-xs font-bold uppercase text-primary"><ShieldCheck size={15} /> Segurança</span>
@@ -380,7 +450,7 @@ function SecurityView() {
         <span className="flex h-12 w-12 items-center justify-center rounded-md bg-primary text-primary-foreground"><ShieldCheck size={26} /></span>
         <div><h3 className="font-bold">Pronto para editar com segurança</h3><p className="mt-1 text-sm text-muted-foreground">Carregue um documento e mantenha o controle total sobre ele.</p></div>
       </div>
-      <Button variant="hero" size="hero"><FilePenLine /> Editar PDF <ChevronRight /></Button>
+      <Button variant="hero" size="hero" onClick={onEdit}><FilePenLine /> Editar PDF <ChevronRight /></Button>
     </section>
   </div>;
 }
@@ -539,7 +609,7 @@ function PreviewDialog({ page, onClose }: { page: PdfPage; onClose: () => void }
   const w = base ? Math.round(base.w * (zoom / 100)) : 1;
   const h = base ? Math.round(base.h * (zoom / 100)) : 1;
 
-  return <div role="dialog" aria-modal="true" aria-label={page.name} className="fixed inset-0 z-50 bg-foreground/90 p-3 sm:p-5" onClick={() => { if (draggedRef.current) { draggedRef.current = false; return; } onClose(); }}>
+  return <div role="dialog" aria-modal="true" aria-label={page.name} className="fixed inset-0 z-50 bg-black/90 p-3 sm:p-5" onClick={() => { if (draggedRef.current) { draggedRef.current = false; return; } onClose(); }}>
     <button onClick={onClose} aria-label="Fechar" className="absolute right-4 top-4 z-10 rounded-full bg-card/90 p-2 text-card-foreground shadow-sm transition hover:bg-card"><X size={18} /></button>
     <div ref={boxRef} className="flex h-full cursor-grab touch-none overflow-auto active:cursor-grabbing" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPan} onPointerCancel={endPan}>
       <div ref={contentRef} className="relative m-auto shrink-0" style={{ width: w, height: h }} onClick={(e) => e.stopPropagation()}>
@@ -661,12 +731,12 @@ function AnnotateDialog({ page, onClose, onSave }: { page: PdfPage; onClose: () 
     { id: "text", label: "Texto", icon: <Type /> },
   ];
 
-  return <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex flex-col bg-foreground/90 p-3 sm:p-5">
+  return <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex flex-col bg-black/90 p-3 sm:p-5">
     <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-card p-3">
       {tools.map((t) => <Button key={t.id} size="sm" variant={tool === t.id ? "default" : "outline"} onClick={() => setTool(t.id)}>{t.icon}<span className="hidden sm:inline">{t.label}</span></Button>)}
       {tool === "text" && <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Digite o texto e clique na página" className="h-9 w-48 rounded-md border border-input bg-background px-2 text-sm" />}
       <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Cor" className="h-9 w-10 cursor-pointer rounded border border-input bg-background" />
-      <label className="flex items-center gap-2 text-xs text-muted-foreground">Tamanho<input type="range" min={1} max={20} value={size} onChange={(e) => setSize(Number(e.target.value))} /></label>
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">Tamanho<input type="range" className="accent-primary" min={1} max={20} value={size} onChange={(e) => setSize(Number(e.target.value))} /></label>
       <Button size="sm" variant="outline" onClick={undo}><Undo2 /> Desfazer</Button>
       <div className="ml-auto flex gap-2">
         <Button size="sm" variant="ghost" onClick={onClose}><X /> Cancelar</Button>

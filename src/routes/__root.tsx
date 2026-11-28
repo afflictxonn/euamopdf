@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { APP_NAME } from "@/components/brand";
+import { themeInitScript } from "@/lib/theme";
 
 const DESCRIPTION =
   "Junte, organize, gire e anote PDFs direto no navegador. Gratuito e privado: seus arquivos nunca saem do seu computador.";
@@ -113,8 +114,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="pt-BR">
+    // suppressHydrationWarning: a classe "dark" é aplicada pelo script abaixo antes da hidratação.
+    <html lang="pt-BR" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <HeadContent />
       </head>
       <body>

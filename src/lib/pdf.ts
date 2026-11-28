@@ -183,34 +183,61 @@ export function downloadBlob(blob: Blob, fileName: string) {
 
 const normalizeAngle = (angle: number) => ((angle % 360) + 360) % 360;
 
-/**
- * Monta um PDF com as páginas na ordem dada. Páginas vindas de PDFs são
- * copiadas do original (texto continua selecionável); imagens e páginas que
- * não puderem ser copiadas (ex.: PDF criptografado) entram como imagem.
- */
-export async function buildPdf(pages: PdfPage[]) {
-  const { PDFDocument, degrees } = await import("pdf-lib");
-  const out = await PDFDocument.create();
+export type ExportQuality = "original" | "media" | "baixa";
+export type ExportOptions = {
+  quality: ExportQuality;
+  /** Páginas por arquivo; 0 = tudo num arquivo só. */
+  splitEvery: number;
+};
 
-  // Copia de uma vez as páginas de cada PDF de origem (recursos compartilhados,
-  // como fontes, são copiados uma só vez).
-  const copied = new Map<string, import("pdf-lib").PDFPage[]>();
-  const byDoc = new Map<string, number[]>();
-  for (const page of pages) {
-    if (!page.source) continue;
-    const list = byDoc.get(page.source.docId) ?? [];
-    list.push(page.source.index);
-    byDoc.set(page.source.docId, list);
-  }
-  for (const [docId, indices] of byDoc) {
+/** Qualidades "comprimidas": a página vira JPEG em escala/qualidade menores. */
+const RASTER: Record<Exclude<ExportQuality, "original">, { scale: number; quality: number }> = {
+  media: { scale: 0.75, quality: 0.7 }, // ~108 dpi
+  baixa: { scale: 0.5, quality: 0.5 }, // ~72 dpi
+};
+
+type PdfLib = typeof import("pdf-lib");
+type SourceCache = Map<string, import("pdf-lib").PDFDocument | null>;
+
+async function loadSource(lib: PdfLib, cache: SourceCache, docId: string) {
+  if (!cache.has(docId)) {
     const bytes = sources.get(docId);
-    if (!bytes) continue;
     try {
-      const src = await PDFDocument.load(bytes, { updateMetadata: false });
-      copied.set(docId, await out.copyPages(src, indices));
+      cache.set(docId, bytes ? await lib.PDFDocument.load(bytes, { updateMetadata: false }) : null);
     } catch (error) {
       // Criptografado ou malformado para o pdf-lib: essas páginas vão como imagem.
       console.warn("Exportando como imagem:", error);
+      cache.set(docId, null);
+    }
+  }
+  return cache.get(docId) ?? null;
+}
+
+/**
+ * Monta um PDF com as páginas na ordem dada. Na qualidade original, páginas
+ * vindas de PDFs são copiadas do arquivo de origem (o texto continua
+ * selecionável); imagens e páginas que não puderem ser copiadas (ex.: PDF
+ * criptografado) entram como imagem. Nas qualidades menores, tudo vira imagem.
+ */
+async function buildPdf(lib: PdfLib, cache: SourceCache, pages: PdfPage[], quality: ExportQuality) {
+  const { PDFDocument, degrees } = lib;
+  const out = await PDFDocument.create();
+  const raster = quality === "original" ? undefined : RASTER[quality];
+
+  // Copia de uma vez as páginas de cada PDF de origem (recursos compartilhados,
+  // como fontes, são copiados uma só vez por arquivo gerado).
+  const copied = new Map<string, import("pdf-lib").PDFPage[]>();
+  if (!raster) {
+    const byDoc = new Map<string, number[]>();
+    for (const page of pages) {
+      if (!page.source) continue;
+      const list = byDoc.get(page.source.docId) ?? [];
+      list.push(page.source.index);
+      byDoc.set(page.source.docId, list);
+    }
+    for (const [docId, indices] of byDoc) {
+      const src = await loadSource(lib, cache, docId);
+      if (src) copied.set(docId, await out.copyPages(src, indices));
     }
   }
 
@@ -234,7 +261,7 @@ export async function buildPdf(pages: PdfPage[]) {
       original.setRotation(degrees(normalizeAngle(r0 + page.rotation)));
       out.addPage(original);
     } else {
-      const image = await out.embedJpg(await flattenPage(page));
+      const image = await out.embedJpg(await flattenPage(page, raster?.scale, raster?.quality));
       const target = out.addPage([page.width, page.height]);
       target.drawImage(image, { x: 0, y: 0, width: page.width, height: page.height });
       target.setRotation(degrees(page.rotation));
@@ -243,11 +270,58 @@ export async function buildPdf(pages: PdfPage[]) {
   return out.save();
 }
 
-export async function exportPagesToPdf(pages: PdfPage[], fileName: string) {
-  if (!pages.length) return;
-  const bytes = await buildPdf(pages);
-  downloadBlob(
-    new Blob([bytes as BlobPart], { type: "application/pdf" }),
-    `${sanitizeFileName(fileName)}.pdf`,
-  );
+export function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+}
+
+/** Divide a lista em blocos de `size` itens (size 0 = um bloco só). */
+export function chunk<T>(items: T[], size: number) {
+  if (size <= 0 || size >= items.length) return [items];
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/**
+ * Gera e baixa o resultado: um PDF, ou um .zip quando a divisão produz mais
+ * de um arquivo. Devolve o nome e o tamanho do que foi baixado.
+ */
+export async function exportPages(
+  pages: PdfPage[],
+  fileName: string,
+  options: ExportOptions,
+  onProgress: (message: string) => void = () => {},
+) {
+  const lib = await import("pdf-lib");
+  const cache: SourceCache = new Map();
+  const name = sanitizeFileName(fileName);
+  const parts = chunk(pages, options.splitEvery);
+
+  if (parts.length === 1) {
+    onProgress("Gerando PDF...");
+    const bytes = await buildPdf(lib, cache, pages, options.quality);
+    const file = `${name}.pdf`;
+    downloadBlob(new Blob([bytes as BlobPart], { type: "application/pdf" }), file);
+    return { fileName: file, size: bytes.length, files: 1 };
+  }
+
+  const { zipSync } = await import("fflate");
+  const entries: Record<string, Uint8Array> = {};
+  const pad = (n: number) => String(n).padStart(String(pages.length).length, "0");
+  let first = 1;
+  for (const [i, part] of parts.entries()) {
+    onProgress(`Gerando arquivo ${i + 1} de ${parts.length}...`);
+    const last = first + part.length - 1;
+    const label = part.length === 1 ? `pagina-${pad(first)}` : `paginas-${pad(first)}-${pad(last)}`;
+    entries[`${name}-${label}.pdf`] = await buildPdf(lib, cache, part, options.quality);
+    first = last + 1;
+  }
+  onProgress("Compactando...");
+  // PDFs já são comprimidos: guarda sem recomprimir (level 0), bem mais rápido.
+  const zip = zipSync(entries, { level: 0 });
+  const file = `${name}.zip`;
+  downloadBlob(new Blob([zip as BlobPart], { type: "application/zip" }), file);
+  return { fileName: file, size: zip.length, files: parts.length };
 }

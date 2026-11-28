@@ -18,6 +18,8 @@ para servidor nenhum.
 - **Qualidade original** — páginas de PDF são copiadas do arquivo de origem: o texto continua
   selecionável e pesquisável, e o tamanho e a orientação são mantidos.
 - **PDFs com senha** — o app pede a senha para abrir o arquivo.
+- **Dividir** — gere um PDF por página ou um a cada N páginas (baixados num .zip).
+- **Comprimir** — qualidades média e baixa reduzem PDFs escaneados ou com muitas fotos.
 - **Privacidade** — o processamento acontece em memória, no seu dispositivo.
 
 ## Rodando localmente

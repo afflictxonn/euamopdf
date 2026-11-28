@@ -18,7 +18,31 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { type PdfPage } from "@/lib/pdf";
+import {
+  chunk,
+  formatBytes,
+  type ExportOptions,
+  type ExportQuality,
+  type PdfPage,
+} from "@/lib/pdf";
+
+const QUALITY_OPTIONS: { id: ExportQuality; label: string; hint: string }[] = [
+  {
+    id: "original",
+    label: "Original",
+    hint: "Mantém texto selecionável e qualidade máxima.",
+  },
+  {
+    id: "media",
+    label: "Média",
+    hint: "Páginas viram imagem (~108 dpi). Reduz PDFs escaneados ou com muitas fotos; em PDFs só de texto o arquivo pode até crescer.",
+  },
+  {
+    id: "baixa",
+    label: "Baixa",
+    hint: "Imagens bem leves (~72 dpi), para PDFs escaneados. O texto perde nitidez.",
+  },
+];
 import { pageImageProps } from "@/components/app/page-image";
 
 type EditorProps = {
@@ -26,7 +50,11 @@ type EditorProps = {
   fileNames: string[];
   outputName: string;
   progress: string;
-  exporting: boolean;
+  /** Mensagem de progresso da exportação; vazia quando parada. */
+  exporting: string;
+  exportOptions: ExportOptions;
+  onExportOptions: (options: ExportOptions) => void;
+  lastExport: { fileName: string; size: number } | undefined;
   error: string;
   selectedCount: number;
   onOutputName: (value: string) => void;
@@ -49,6 +77,9 @@ export function EditorView({
   outputName,
   progress,
   exporting,
+  exportOptions,
+  onExportOptions,
+  lastExport,
   error,
   selectedCount,
   onOutputName,
@@ -66,6 +97,12 @@ export function EditorView({
 }: EditorProps) {
   const processing = progress !== "";
   const allSelected = pages.length > 0 && selectedCount === pages.length;
+  const splitMode =
+    exportOptions.splitEvery === 0 ? "single" : exportOptions.splitEvery === 1 ? "each" : "chunk";
+  const [lastChunk, setLastChunk] = useState(Math.max(2, exportOptions.splitEvery));
+  const fileCount = selectedCount
+    ? chunk(new Array(selectedCount).fill(0), exportOptions.splitEvery).length
+    : 0;
   const [editing, setEditing] = useState(false);
   const [zoom, setZoom] = useState(220);
   const [dragId, setDragId] = useState<string>();
@@ -345,22 +382,111 @@ export function EditorView({
                 onChange={(event) => onOutputName(event.target.value)}
                 className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none"
               />
-              <span className="text-xs text-muted-foreground">.pdf</span>
+              <span className="text-xs text-muted-foreground">
+                {fileCount > 1 ? ".zip" : ".pdf"}
+              </span>
             </div>
-            <div className="my-5 flex justify-between border-y border-border py-4 text-xs">
-              <span className="text-muted-foreground">Páginas selecionadas</span>
-              <strong>
-                {selectedCount} de {pages.length}
-              </strong>
+
+            <fieldset className="mt-5">
+              <legend className="text-xs font-semibold text-muted-foreground">Qualidade</legend>
+              <div
+                className="mt-2 grid grid-cols-3 gap-1 rounded-md bg-muted p-1"
+                role="radiogroup"
+              >
+                {QUALITY_OPTIONS.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={exportOptions.quality === option.id}
+                    onClick={() => onExportOptions({ ...exportOptions, quality: option.id })}
+                    className={`rounded px-2 py-1.5 text-xs font-semibold transition ${exportOptions.quality === option.id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
+                {QUALITY_OPTIONS.find((o) => o.id === exportOptions.quality)?.hint}
+              </p>
+            </fieldset>
+
+            <label
+              htmlFor="split-mode"
+              className="mt-5 block text-xs font-semibold text-muted-foreground"
+            >
+              Arquivos
+            </label>
+            <div className="mt-2 flex gap-2">
+              <select
+                id="split-mode"
+                value={splitMode}
+                onChange={(event) => {
+                  const mode = event.target.value;
+                  onExportOptions({
+                    ...exportOptions,
+                    splitEvery:
+                      mode === "single" ? 0 : mode === "each" ? 1 : Math.max(2, lastChunk),
+                  });
+                }}
+                className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+              >
+                <option value="single">Um único PDF</option>
+                <option value="each">Um PDF por página</option>
+                <option value="chunk">Um PDF a cada N páginas</option>
+              </select>
+              {splitMode === "chunk" && (
+                <input
+                  type="number"
+                  min={2}
+                  aria-label="Páginas por arquivo"
+                  value={exportOptions.splitEvery}
+                  onChange={(event) => {
+                    const n = Math.max(2, Math.floor(Number(event.target.value) || 2));
+                    setLastChunk(n);
+                    onExportOptions({ ...exportOptions, splitEvery: n });
+                  }}
+                  className="h-9 w-16 rounded-md border border-input bg-background px-2 text-sm"
+                />
+              )}
+            </div>
+
+            <div className="my-5 space-y-2 border-y border-border py-4 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Páginas selecionadas</span>
+                <strong>
+                  {selectedCount} de {pages.length}
+                </strong>
+              </div>
+              {fileCount > 1 && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Arquivos gerados</span>
+                  <strong>{fileCount} (em um .zip)</strong>
+                </div>
+              )}
             </div>
             <Button
               className="w-full"
-              disabled={!selectedCount || processing || exporting}
+              disabled={!selectedCount || processing || exporting !== ""}
               onClick={onExport}
             >
               {exporting ? <Loader2 className="animate-spin" /> : <FilePlus2 />}{" "}
-              {exporting ? "Gerando PDF..." : "Gerar novo PDF"}
+              {exporting || (fileCount > 1 ? `Gerar ${fileCount} PDFs` : "Gerar novo PDF")}
             </Button>
+            {lastExport && !exporting && (
+              <p
+                role="status"
+                className="mt-3 flex items-center justify-center gap-1.5 text-xs font-semibold text-foreground"
+              >
+                <Check size={14} className="text-primary" />
+                <span className="truncate" title={lastExport.fileName}>
+                  {lastExport.fileName}
+                </span>
+                <span className="shrink-0 font-normal text-muted-foreground">
+                  · {formatBytes(lastExport.size)}
+                </span>
+              </p>
+            )}
             <p className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-muted-foreground">
               <LockKeyhole size={12} /> Processamento seguro no navegador
             </p>

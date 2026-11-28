@@ -23,7 +23,8 @@ import { PreviewDialog } from "@/components/app/preview-dialog";
 import { SecurityView } from "@/components/app/security-view";
 import {
   ACCEPTED_FILES,
-  exportPagesToPdf,
+  exportPages,
+  type ExportOptions,
   imageFileToPage,
   isPdf,
   isSupportedImage,
@@ -68,7 +69,12 @@ function Index() {
   const [fileNames, setFileNames] = useState<string[]>([]);
   const [outputName, setOutputName] = useState(DEFAULT_OUTPUT_NAME);
   const [progress, setProgress] = useState("");
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState("");
+  const [exportOptions, setExportOptions] = useState<ExportOptions>({
+    quality: "original",
+    splitEvery: 0,
+  });
+  const [lastExport, setLastExport] = useState<{ fileName: string; size: number }>();
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<PdfPage>();
   const [annotating, setAnnotating] = useState<PdfPage>();
@@ -149,15 +155,18 @@ function Index() {
   async function exportPdf() {
     const selected = pages.filter((page) => page.checked);
     if (!selected.length || exporting) return;
-    setExporting(true);
+    setExporting("Preparando...");
     setError("");
+    setLastExport(undefined);
     try {
-      await exportPagesToPdf(selected, outputName || DEFAULT_OUTPUT_NAME);
+      setLastExport(
+        await exportPages(selected, outputName || DEFAULT_OUTPUT_NAME, exportOptions, setExporting),
+      );
     } catch (err) {
       console.error(err);
       setError("Não foi possível gerar o PDF. Tente novamente.");
     } finally {
-      setExporting(false);
+      setExporting("");
     }
   }
 
@@ -356,6 +365,9 @@ function Index() {
             outputName={outputName}
             progress={progress}
             exporting={exporting}
+            exportOptions={exportOptions}
+            onExportOptions={setExportOptions}
+            lastExport={lastExport}
             error={error}
             selectedCount={selectedCount}
             onOutputName={setOutputName}

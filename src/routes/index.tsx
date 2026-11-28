@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import {
   FilePenLine,
   FilePlus2,
@@ -21,6 +21,7 @@ import { HelpDialog } from "@/components/app/help-dialog";
 import { HomeView } from "@/components/app/home-view";
 import { PreviewDialog } from "@/components/app/preview-dialog";
 import { SecurityView } from "@/components/app/security-view";
+import { useHistory } from "@/lib/use-history";
 import {
   ACCEPTED_FILES,
   exportPages,
@@ -65,7 +66,10 @@ function Index() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [view, setView] = useState<View>("home");
-  const [pages, setPages] = useState<PdfPage[]>([]);
+  // Páginas com desfazer/refazer (Ctrl+Z / Ctrl+Y).
+  const history = useHistory<PdfPage[]>([]);
+  const pages = history.value;
+  const setPages = history.update;
   const [fileNames, setFileNames] = useState<string[]>([]);
   const [outputName, setOutputName] = useState(DEFAULT_OUTPUT_NAME);
   const [progress, setProgress] = useState("");
@@ -80,6 +84,27 @@ function Index() {
   const [annotating, setAnnotating] = useState<PdfPage>();
   const [dropping, setDropping] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+
+  // Ctrl+Z / Ctrl+Y (ou Ctrl+Shift+Z) no editor, fora de campos de texto e diálogos.
+  const { undo, redo } = history;
+  useEffect(() => {
+    if (view !== "editor" || preview || annotating || helpOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if (key === "y" || (key === "z" && e.shiftKey)) {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [view, preview, annotating, helpOpen, undo, redo]);
   const dragDepth = useRef(0);
   const busy = useRef(false);
 
@@ -171,7 +196,7 @@ function Index() {
   }
 
   function clearAll() {
-    setPages([]);
+    history.reset([]);
     clearSources();
     setFileNames([]);
     setError("");
@@ -367,6 +392,10 @@ function Index() {
             exporting={exporting}
             exportOptions={exportOptions}
             onExportOptions={setExportOptions}
+            canUndo={history.canUndo}
+            canRedo={history.canRedo}
+            onUndo={undo}
+            onRedo={redo}
             lastExport={lastExport}
             error={error}
             selectedCount={selectedCount}

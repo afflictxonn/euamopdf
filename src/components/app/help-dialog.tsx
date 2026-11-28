@@ -24,7 +24,8 @@ export function HelpDialog({
     ["Ctrl + rodinha", "Zoom na grade de páginas"],
     ["Clique na página", "Ampliar a página"],
     ["Rodinha / arrastar", "Zoom e mover na página ampliada"],
-    ["Ctrl + Z", "Desfazer na anotação"],
+    ["Ctrl + Z", "Desfazer (páginas e anotação)"],
+    ["Ctrl + Y", "Refazer alterações nas páginas"],
     ["Esc", "Fechar visualização ou anotação"],
   ];
   return (

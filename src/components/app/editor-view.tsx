@@ -13,7 +13,9 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
+  Redo2,
   Trash2,
+  Undo2,
   Upload,
   X,
 } from "lucide-react";
@@ -69,6 +71,10 @@ type EditorProps = {
   onPreview: (page: PdfPage) => void;
   onExport: () => void;
   onMove: (id: string, to: number) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 };
 
 export function EditorView({
@@ -94,6 +100,10 @@ export function EditorView({
   onPreview,
   onExport,
   onMove,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
 }: EditorProps) {
   const processing = progress !== "";
   const allSelected = pages.length > 0 && selectedCount === pages.length;
@@ -140,22 +150,50 @@ export function EditorView({
                 rodinha do mouse para zoom
               </p>
             </div>
-            {pages.length > 0 && (
+            {(pages.length > 0 || canUndo || canRedo) && (
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant={editing ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setEditing((v) => !v)}
-                >
-                  {editing ? <Check /> : <Pencil />} {editing ? "Concluir" : "Editar"}
-                </Button>
-                <Button variant="outline" size="sm" onClick={onAdd} disabled={processing}>
-                  <Plus /> Adicionar arquivos
-                </Button>
-                <Button variant="outline" size="sm" onClick={onToggleAll}>
-                  {allSelected ? <X /> : <Check />}{" "}
-                  {allSelected ? "Desmarcar todas" : "Selecionar todas"}
-                </Button>
+                <div className="flex">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="h-8 w-8 rounded-r-none"
+                    onClick={onUndo}
+                    disabled={!canUndo}
+                    title="Desfazer (Ctrl+Z)"
+                    aria-label="Desfazer"
+                  >
+                    <Undo2 />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="-ml-px h-8 w-8 rounded-l-none"
+                    onClick={onRedo}
+                    disabled={!canRedo}
+                    title="Refazer (Ctrl+Y)"
+                    aria-label="Refazer"
+                  >
+                    <Redo2 />
+                  </Button>
+                </div>
+                {pages.length > 0 && (
+                  <>
+                    <Button
+                      variant={editing ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => setEditing((v) => !v)}
+                    >
+                      {editing ? <Check /> : <Pencil />} {editing ? "Concluir" : "Editar"}
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={onAdd} disabled={processing}>
+                      <Plus /> Adicionar arquivos
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={onToggleAll}>
+                      {allSelected ? <X /> : <Check />}{" "}
+                      {allSelected ? "Desmarcar todas" : "Selecionar todas"}
+                    </Button>
+                  </>
+                )}
               </div>
             )}
           </div>

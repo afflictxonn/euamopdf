@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowDownUp,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -46,6 +47,7 @@ const QUALITY_OPTIONS: { id: ExportQuality; label: string; hint: string }[] = [
   },
 ];
 import { pageImageProps } from "@/components/app/page-image";
+import { parsePageRange } from "@/lib/page-range";
 
 type EditorProps = {
   pages: PdfPage[];
@@ -71,6 +73,10 @@ type EditorProps = {
   onPreview: (page: PdfPage) => void;
   onExport: () => void;
   onMove: (id: string, to: number) => void;
+  onSelectIndices: (indices: Set<number>) => void;
+  onRotateSelected: (delta: number) => void;
+  onRemoveSelected: () => void;
+  onReverse: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -100,6 +106,10 @@ export function EditorView({
   onPreview,
   onExport,
   onMove,
+  onSelectIndices,
+  onRotateSelected,
+  onRemoveSelected,
+  onReverse,
   canUndo,
   canRedo,
   onUndo,
@@ -114,6 +124,8 @@ export function EditorView({
     ? chunk(new Array(selectedCount).fill(0), exportOptions.splitEvery).length
     : 0;
   const [editing, setEditing] = useState(false);
+  const [range, setRange] = useState("");
+  const [rangeError, setRangeError] = useState("");
   const [zoom, setZoom] = useState(220);
   const [dragId, setDragId] = useState<string>();
   const gridRef = useRef<HTMLDivElement>(null);
@@ -204,6 +216,91 @@ export function EditorView({
               Modo edição: arraste as páginas ou use as setas para mudar a ordem. Também dá para
               girar, anotar, duplicar e remover.
             </p>
+          )}
+          {editing && pages.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-md border border-border p-3 text-xs">
+              <form
+                className="flex flex-wrap items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const result = parsePageRange(range, pages.length);
+                  if ("error" in result) setRangeError(result.error);
+                  else {
+                    setRangeError("");
+                    onSelectIndices(result.indices);
+                  }
+                }}
+              >
+                <label htmlFor="page-range" className="font-semibold">
+                  Marcar páginas
+                </label>
+                <input
+                  id="page-range"
+                  value={range}
+                  onChange={(event) => {
+                    setRange(event.target.value);
+                    setRangeError("");
+                  }}
+                  placeholder="ex.: 1-3, 5, 8-"
+                  aria-invalid={rangeError !== ""}
+                  aria-describedby={rangeError ? "page-range-error" : undefined}
+                  className="h-8 w-32 rounded-md border border-input bg-background px-2 text-sm aria-[invalid=true]:border-destructive"
+                />
+                <Button type="submit" size="sm" variant="outline">
+                  Marcar
+                </Button>
+                {rangeError && (
+                  <span id="page-range-error" role="alert" className="w-full text-destructive">
+                    {rangeError}
+                  </span>
+                )}
+              </form>
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mr-1 font-semibold">
+                  {selectedCount} {selectedCount === 1 ? "marcada" : "marcadas"}:
+                </span>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8"
+                  disabled={!selectedCount}
+                  onClick={() => onRotateSelected(-90)}
+                  title="Girar marcadas à esquerda"
+                  aria-label="Girar marcadas à esquerda"
+                >
+                  <RotateCcw />
+                </Button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8"
+                  disabled={!selectedCount}
+                  onClick={() => onRotateSelected(90)}
+                  title="Girar marcadas à direita"
+                  aria-label="Girar marcadas à direita"
+                >
+                  <RotateCw />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive"
+                  disabled={!selectedCount}
+                  onClick={onRemoveSelected}
+                >
+                  <Trash2 /> Remover marcadas
+                </Button>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={onReverse}
+                disabled={pages.length < 2}
+                title="Inverter a ordem de todas as páginas"
+              >
+                <ArrowDownUp /> Inverter ordem
+              </Button>
+            </div>
           )}
           {processing && (
             <div

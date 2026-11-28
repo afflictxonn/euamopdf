@@ -412,6 +412,20 @@ function Index() {
             exporting={exporting}
             exportOptions={exportOptions}
             onExportOptions={setExportOptions}
+            onSelectIndices={(indices) =>
+              setPages((items) =>
+                items.map((page, index) => ({ ...page, checked: indices.has(index) })),
+              )
+            }
+            onRotateSelected={(delta) =>
+              setPages((items) =>
+                items.map((page) =>
+                  page.checked ? { ...page, rotation: (page.rotation + delta + 360) % 360 } : page,
+                ),
+              )
+            }
+            onRemoveSelected={() => setPages((items) => items.filter((page) => !page.checked))}
+            onReverse={() => setPages((items) => [...items].reverse())}
             canUndo={history.canUndo}
             canRedo={history.canRedo}
             onUndo={undo}

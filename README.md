@@ -13,9 +13,11 @@ para servidor nenhum.
 - **Arrastar e soltar** — solte arquivos em qualquer ponto da página.
 - **Organizar páginas** — arraste para reordenar, duplique ou remova páginas.
 - **Girar páginas** — 90° para a esquerda ou para a direita.
-- **Anotar** — caneta, marca-texto, retângulo e texto sobre a página.
+- **Anotar** — caneta, marca-texto, retângulo, texto e borracha sobre a página.
 - **Selecionar páginas** — escolha só as páginas que vão para o novo arquivo.
-- **Tamanho original** — cada página mantém o tamanho e a orientação do PDF de origem.
+- **Qualidade original** — páginas de PDF são copiadas do arquivo de origem: o texto continua
+  selecionável e pesquisável, e o tamanho e a orientação são mantidos.
+- **PDFs com senha** — o app pede a senha para abrir o arquivo.
 - **Privacidade** — o processamento acontece em memória, no seu dispositivo.
 
 ## Rodando localmente
@@ -54,4 +56,4 @@ Sem `STATIC_BASE`, o build continua gerando o servidor SSR padrão.
 - [TanStack Start](https://tanstack.com/start) + React 19 + TypeScript
 - Tailwind CSS 4 e componentes [shadcn/ui](https://ui.shadcn.com/)
 - [PDF.js](https://mozilla.github.io/pdf.js/) para ler e renderizar PDFs
-- [jsPDF](https://github.com/parallax/jsPDF) para gerar o arquivo final
+- [pdf-lib](https://pdf-lib.js.org/) para montar o arquivo final

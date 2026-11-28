@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { type PdfPage } from "@/lib/pdf";
+import { pageImageProps } from "@/components/app/page-image";
 
 type EditorProps = {
   pages: PdfPage[];
@@ -186,13 +187,12 @@ export function EditorView({
                     aria-label={`Ampliar ${page.name}`}
                   >
                     <img
-                      src={page.dataUrl}
+                      {...pageImageProps(page, {
+                        transform: `rotate(${page.rotation}deg)${page.rotation % 180 ? " scale(0.75)" : ""}`,
+                      })}
                       alt={page.name}
                       draggable={false}
                       className="max-h-full max-w-full object-contain transition-transform"
-                      style={{
-                        transform: `rotate(${page.rotation}deg)${page.rotation % 180 ? " scale(0.75)" : ""}`,
-                      }}
                     />
                   </button>
                   {editing && (

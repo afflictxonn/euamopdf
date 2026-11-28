@@ -27,6 +27,8 @@ import {
   imageFileToPage,
   isPdf,
   isSupportedImage,
+  clearSources,
+  PasswordCancelledError,
   pdfFileToPages,
   sanitizeFileName,
   uid,
@@ -99,6 +101,7 @@ function Index() {
     setProgress("Preparando arquivos...");
     const loaded: string[] = [];
     const failed: string[] = [];
+    const cancelled: string[] = [];
     for (const file of supported) {
       try {
         let newPages: PdfPage[];
@@ -112,8 +115,12 @@ function Index() {
         setPages((items) => [...items, ...newPages]);
         loaded.push(file.name);
       } catch (err) {
-        console.error(err);
-        failed.push(file.name);
+        if (err instanceof PasswordCancelledError) {
+          cancelled.push(file.name);
+        } else {
+          console.error(err);
+          failed.push(file.name);
+        }
       }
     }
     if (loaded.length) {
@@ -125,6 +132,8 @@ function Index() {
     }
     const problems: string[] = [];
     if (failed.length) problems.push(`Não foi possível abrir: ${failed.join(", ")}.`);
+    if (cancelled.length)
+      problems.push(`Sem a senha, não foi possível abrir: ${cancelled.join(", ")}.`);
     if (ignored) problems.push(`${ignored} arquivo(s) ignorado(s) por formato não suportado.`);
     setError(problems.join(" "));
     setProgress("");
@@ -154,6 +163,7 @@ function Index() {
 
   function clearAll() {
     setPages([]);
+    clearSources();
     setFileNames([]);
     setError("");
     setOutputName(DEFAULT_OUTPUT_NAME);
@@ -407,8 +417,8 @@ function Index() {
         <AnnotateDialog
           page={annotating}
           onClose={() => setAnnotating(undefined)}
-          onSave={(dataUrl) => {
-            setPages((items) => items.map((p) => (p.id === annotating.id ? { ...p, dataUrl } : p)));
+          onSave={(overlay) => {
+            setPages((items) => items.map((p) => (p.id === annotating.id ? { ...p, overlay } : p)));
             setAnnotating(undefined);
           }}
         />

@@ -6,25 +6,36 @@ export type PdfPage = {
   id: string;
   /** Nome exibido (arquivo de origem + número da página). */
   name: string;
-  /** Imagem renderizada da página (JPEG em data URL). */
+  /** Imagem renderizada da página (JPEG em data URL), usada na tela. */
   dataUrl: string;
+  /** Camada de anotações (PNG transparente do mesmo tamanho de dataUrl). */
+  overlay?: string | undefined;
   checked: boolean;
   /** Rotação extra aplicada pelo usuário, em graus (múltiplo de 90). */
   rotation: number;
-  /** Tamanho da página no PDF final, em pontos (1/72 pol.), sem rotação. */
+  /** Tamanho da página como aparece na tela, em pontos (1/72 pol.), sem a rotação do usuário. */
   width: number;
   height: number;
+  /** Página do PDF original — permite exportar sem perder texto e vetores. */
+  source?: { docId: string; index: number };
 };
 
 /** Tipos aceitos pelo seletor de arquivos. */
 export const ACCEPTED_FILES = "application/pdf,.pdf,image/png,image/jpeg,image/webp";
 
-/** Escala de renderização: 2× ≈ 144 dpi, nítido na tela e na impressão. */
+/** Escala de renderização: 2× ≈ 144 dpi, nítido na tela e na anotação. */
 const RENDER_SCALE = 2;
 const JPEG_QUALITY = 0.9;
 /** Maior lado, em pixels, de imagens importadas (evita estourar a memória). */
 const MAX_IMAGE_SIDE = 2400;
 const A4 = { short: 595.28, long: 841.89 };
+
+// Bytes dos PDFs carregados, para copiar as páginas originais na exportação.
+const sources = new Map<string, Uint8Array>();
+
+export function clearSources() {
+  sources.clear();
+}
 
 export function isPdf(file: File) {
   return file.type === "application/pdf" || /\.pdf$/i.test(file.name);
@@ -56,26 +67,33 @@ function create2d(width: number, height: number) {
   return { canvas, ctx };
 }
 
-async function rotateImage(src: string, rotation: number) {
-  const img = await loadImage(src);
-  const r = ((rotation % 360) + 360) % 360;
-  const swap = r === 90 || r === 270;
-  const { canvas, ctx } = create2d(swap ? img.height : img.width, swap ? img.width : img.height);
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.rotate((r * Math.PI) / 180);
-  ctx.drawImage(img, -img.width / 2, -img.height / 2);
-  return canvas.toDataURL("image/jpeg", JPEG_QUALITY);
-}
+/** Erro lançado quando o usuário desiste de digitar a senha de um PDF. */
+export class PasswordCancelledError extends Error {}
 
 export async function pdfFileToPages(file: File, onProgress: (message: string) => void) {
   const pdfjs = await import("pdfjs-dist");
   // Worker servido pelo próprio site (sem depender de CDN externa).
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+  const bytes = new Uint8Array(await file.arrayBuffer());
   const base = file.name.replace(/\.pdf$/i, "");
-  const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
+  // O PDF.js transfere o buffer para o worker; passa uma cópia e guarda o original.
+  const task = pdfjs.getDocument({ data: bytes.slice() });
+  let cancelled = false;
+  task.onPassword = (update: (password: string) => void, reason: number) => {
+    const wrong = reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD;
+    const password = window.prompt(
+      `${wrong ? "Senha incorreta. " : ""}O arquivo "${file.name}" é protegido. Digite a senha:`,
+    );
+    if (password === null) {
+      cancelled = true;
+      void task.destroy();
+    } else update(password);
+  };
+  const docId = uid();
   const pages: PdfPage[] = [];
   try {
     const pdf = await task.promise;
+    sources.set(docId, bytes);
     for (let n = 1; n <= pdf.numPages; n += 1) {
       onProgress(`Lendo ${file.name} — página ${n} de ${pdf.numPages}`);
       const page = await pdf.getPage(n);
@@ -91,9 +109,13 @@ export async function pdfFileToPages(file: File, onProgress: (message: string) =
         rotation: 0,
         width: size.width,
         height: size.height,
+        source: { docId, index: n - 1 },
       });
       page.cleanup();
     }
+  } catch (error) {
+    if (cancelled) throw new PasswordCancelledError(file.name);
+    throw error;
   } finally {
     await task.destroy();
   }
@@ -126,6 +148,19 @@ export async function imageFileToPage(file: File): Promise<PdfPage> {
   }
 }
 
+/** Junta a página renderizada com a camada de anotações num JPEG. */
+async function flattenPage(page: PdfPage, scale = 1, quality = JPEG_QUALITY) {
+  if (!page.overlay && scale === 1 && quality === JPEG_QUALITY) return page.dataUrl;
+  const base = await loadImage(page.dataUrl);
+  const { canvas, ctx } = create2d(
+    Math.max(1, Math.round(base.width * scale)),
+    Math.max(1, Math.round(base.height * scale)),
+  );
+  ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
+  if (page.overlay) ctx.drawImage(await loadImage(page.overlay), 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", quality);
+}
+
 export function sanitizeFileName(name: string, fallback = "documento-editado") {
   return (
     name
@@ -135,20 +170,84 @@ export function sanitizeFileName(name: string, fallback = "documento-editado") {
   );
 }
 
-/** Monta o PDF final mantendo o tamanho original de cada página. */
+export function downloadBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+const normalizeAngle = (angle: number) => ((angle % 360) + 360) % 360;
+
+/**
+ * Monta um PDF com as páginas na ordem dada. Páginas vindas de PDFs são
+ * copiadas do original (texto continua selecionável); imagens e páginas que
+ * não puderem ser copiadas (ex.: PDF criptografado) entram como imagem.
+ */
+export async function buildPdf(pages: PdfPage[]) {
+  const { PDFDocument, degrees } = await import("pdf-lib");
+  const out = await PDFDocument.create();
+
+  // Copia de uma vez as páginas de cada PDF de origem (recursos compartilhados,
+  // como fontes, são copiados uma só vez).
+  const copied = new Map<string, import("pdf-lib").PDFPage[]>();
+  const byDoc = new Map<string, number[]>();
+  for (const page of pages) {
+    if (!page.source) continue;
+    const list = byDoc.get(page.source.docId) ?? [];
+    list.push(page.source.index);
+    byDoc.set(page.source.docId, list);
+  }
+  for (const [docId, indices] of byDoc) {
+    const bytes = sources.get(docId);
+    if (!bytes) continue;
+    try {
+      const src = await PDFDocument.load(bytes, { updateMetadata: false });
+      copied.set(docId, await out.copyPages(src, indices));
+    } catch (error) {
+      // Criptografado ou malformado para o pdf-lib: essas páginas vão como imagem.
+      console.warn("Exportando como imagem:", error);
+    }
+  }
+
+  for (const page of pages) {
+    const original = page.source ? copied.get(page.source.docId)?.shift() : undefined;
+    if (original) {
+      const r0 = normalizeAngle(original.getRotation().angle);
+      if (page.overlay) {
+        // A camada foi desenhada sobre a página já girada por r0; desfaz esse
+        // giro para posicioná-la no sistema de coordenadas da página.
+        const image = await out.embedPng(page.overlay);
+        const { x, y, width: w, height: h } = original.getCropBox();
+        const placement = {
+          0: { x, y, width: w, height: h },
+          90: { x: x + w, y, width: h, height: w },
+          180: { x: x + w, y: y + h, width: w, height: h },
+          270: { x, y: y + h, width: h, height: w },
+        }[r0] ?? { x, y, width: w, height: h };
+        original.drawImage(image, { ...placement, rotate: degrees(r0) });
+      }
+      original.setRotation(degrees(normalizeAngle(r0 + page.rotation)));
+      out.addPage(original);
+    } else {
+      const image = await out.embedJpg(await flattenPage(page));
+      const target = out.addPage([page.width, page.height]);
+      target.drawImage(image, { x: 0, y: 0, width: page.width, height: page.height });
+      target.setRotation(degrees(page.rotation));
+    }
+  }
+  return out.save();
+}
+
 export async function exportPagesToPdf(pages: PdfPage[], fileName: string) {
   if (!pages.length) return;
-  const { jsPDF } = await import("jspdf");
-  let pdf: InstanceType<typeof jsPDF> | undefined;
-  for (const page of pages) {
-    const swap = page.rotation % 180 !== 0;
-    const w = swap ? page.height : page.width;
-    const h = swap ? page.width : page.height;
-    const orientation = w > h ? "landscape" : "portrait";
-    const image = page.rotation ? await rotateImage(page.dataUrl, page.rotation) : page.dataUrl;
-    if (!pdf) pdf = new jsPDF({ unit: "pt", format: [w, h], orientation, compress: true });
-    else pdf.addPage([w, h], orientation);
-    pdf.addImage(image, "JPEG", 0, 0, w, h);
-  }
-  pdf?.save(`${sanitizeFileName(fileName)}.pdf`);
+  const bytes = await buildPdf(pages);
+  downloadBlob(
+    new Blob([bytes as BlobPart], { type: "application/pdf" }),
+    `${sanitizeFileName(fileName)}.pdf`,
+  );
 }

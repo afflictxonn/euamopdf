@@ -7,6 +7,7 @@ import {
 } from "react";
 import { X } from "lucide-react";
 import { loadImage, type PdfPage } from "@/lib/pdf";
+import { pageImageProps } from "@/components/app/page-image";
 
 const PREVIEW_MIN = 50;
 const PREVIEW_MAX = 400;
@@ -146,11 +147,8 @@ export function PreviewDialog({ page, onClose }: { page: PdfPage; onClose: () =>
         >
           {base && (
             <img
-              src={page.dataUrl}
-              alt={page.name}
-              draggable={false}
-              className="rounded-lg bg-card shadow-xl"
-              style={
+              {...pageImageProps(
+                page,
                 swap
                   ? {
                       position: "absolute",
@@ -160,8 +158,11 @@ export function PreviewDialog({ page, onClose }: { page: PdfPage; onClose: () =>
                       height: w,
                       transform: `translate(-50%,-50%) rotate(${rot}deg)`,
                     }
-                  : { position: "absolute", inset: 0, width: w, height: h }
-              }
+                  : { position: "absolute", inset: 0, width: w, height: h },
+              )}
+              alt={page.name}
+              draggable={false}
+              className="rounded-lg bg-card shadow-xl"
             />
           )}
         </div>

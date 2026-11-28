@@ -4,6 +4,8 @@ Editor de PDF gratuito que roda **inteiramente no navegador**. Junte vários
 arquivos, reorganize, gire, anote e exporte um novo PDF — sem enviar nada
 para servidor nenhum.
 
+**Acesse:** https://afflictxonn.github.io/euamopdf/
+
 ## Funcionalidades
 
 - **Juntar PDFs** — carregue vários arquivos e monte um único documento.
@@ -33,6 +35,19 @@ Outros scripts:
 | `npm run preview` | Serve o build localmente        |
 | `npm run lint`    | Verifica o código com o ESLint  |
 | `npm run format`  | Formata o código com o Prettier |
+
+## Publicação
+
+Cada push na branch `main` publica o site no GitHub Pages pelo workflow
+[`deploy-pages.yml`](.github/workflows/deploy-pages.yml). Ele gera um build
+estático (a página inicial é pré-renderizada) definindo `STATIC_BASE` com o
+caminho do repositório:
+
+```sh
+STATIC_BASE=/euamopdf/ npm run build   # saída em dist/client
+```
+
+Sem `STATIC_BASE`, o build continua gerando o servidor SSR padrão.
 
 ## Tecnologias
 

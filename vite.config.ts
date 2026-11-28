@@ -6,10 +6,27 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
-export default defineConfig({
-  tanstackStart: {
-    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-    // nitro/vite builds from this
-    server: { entry: "server" },
-  },
-});
+// Build estático para o GitHub Pages: ative com STATIC_BASE=/nome-do-repo/.
+// Sem a variável, o build continua igual (servidor SSR, usado pelo Lovable).
+const staticBase = process.env["STATIC_BASE"];
+
+export default defineConfig(
+  staticBase
+    ? {
+        vite: { base: staticBase },
+        nitro: false,
+        tanstackStart: {
+          server: { entry: "server" },
+          // Gera o HTML da página inicial no build; o resto roda no navegador.
+          prerender: { enabled: true, crawlLinks: false },
+          pages: [{ path: "/" }],
+        },
+      }
+    : {
+        tanstackStart: {
+          // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
+          // nitro/vite builds from this
+          server: { entry: "server" },
+        },
+      },
+);

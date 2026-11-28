@@ -1,29 +1,39 @@
-# Welcome to your Lovable project
+# EuAmoPDF
 
-This project was built with [Lovable](https://lovable.dev).
+Editor de PDF gratuito que roda **inteiramente no navegador**. Junte vários
+arquivos, reorganize, gire, anote e exporte um novo PDF — sem enviar nada
+para servidor nenhum.
 
-## Build with Lovable
+## Funcionalidades
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+- **Juntar PDFs** — carregue vários arquivos e monte um único documento.
+- **Organizar páginas** — arraste para reordenar ou remova páginas.
+- **Girar páginas** — 90° para a esquerda ou para a direita.
+- **Anotar** — caneta, marca-texto, retângulo e texto sobre a página.
+- **Selecionar páginas** — escolha só as páginas que vão para o novo arquivo.
+- **Privacidade** — o processamento acontece em memória, no seu dispositivo.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+## Rodando localmente
 
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Requer [Node.js](https://nodejs.org/) 20+ (ou [Bun](https://bun.sh/)).
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+npm install
 npm run dev
 ```
 
-## Built with
+Outros scripts:
 
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
+| Comando           | O que faz                       |
+| ----------------- | ------------------------------- |
+| `npm run build`   | Gera o build de produção        |
+| `npm run preview` | Serve o build localmente        |
+| `npm run lint`    | Verifica o código com o ESLint  |
+| `npm run format`  | Formata o código com o Prettier |
+
+## Tecnologias
+
+- [TanStack Start](https://tanstack.com/start) + React 19 + TypeScript
+- Tailwind CSS 4 e componentes [shadcn/ui](https://ui.shadcn.com/)
+- [PDF.js](https://mozilla.github.io/pdf.js/) para ler e renderizar PDFs
+- [jsPDF](https://github.com/parallax/jsPDF) para gerar o arquivo final

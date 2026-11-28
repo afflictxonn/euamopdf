@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { APP_NAME, BrandName, LogoMark } from "@/components/brand";
 
 type PdfPage = { id: string; name: string; dataUrl: string; checked: boolean; rotation: number };
 
@@ -53,9 +54,9 @@ type View = "home" | "editor" | "security";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Início | Editor PDF" },
+      { title: `${APP_NAME} — Editor de PDF online e privado` },
       { name: "description", content: "Edite, organize e exporte páginas de documentos PDF com facilidade." },
-      { property: "og:title", content: "Editor PDF — Editor de PDF" },
+      { property: "og:title", content: `${APP_NAME} — Editor de PDF` },
       { property: "og:description", content: "Edite, organize e exporte páginas de documentos PDF com facilidade." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -158,7 +159,7 @@ function Index() {
     <main className="min-h-screen bg-background text-foreground">
       <aside className={`fixed inset-y-0 left-0 z-40 border-r border-sidebar-border bg-sidebar transition-[width,transform] duration-300 ${sidebarOpen ? "w-[264px]" : "w-[82px]"} ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
         <div className={`flex h-[76px] items-center border-b border-sidebar-border ${sidebarOpen ? "justify-between px-5" : "justify-center px-3"}`}>
-          {sidebarOpen && <span className="text-xl font-extrabold">Editor <span className="text-primary">PDF</span></span>}
+          {sidebarOpen && <div className="flex items-center gap-2.5"><LogoMark className="h-9 w-9" /><BrandName className="text-xl" /></div>}
           <Button variant="ghost" size="icon" onClick={() => setSidebarOpen((open) => !open)} aria-label={sidebarOpen ? "Ocultar barra lateral" : "Mostrar barra lateral"} title={sidebarOpen ? "Ocultar barra lateral" : "Mostrar barra lateral"}>
             {sidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
           </Button>
@@ -175,6 +176,12 @@ function Index() {
           </nav>
         </div>
 
+        <div className={`absolute bottom-5 border-t border-sidebar-border pt-4 ${sidebarOpen ? "left-5 right-5" : "left-4 right-4 flex justify-center"}`}>
+          <div className="flex items-center gap-3" title={sidebarOpen ? undefined : "Seus arquivos ficam no seu dispositivo"}>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-primary"><LockKeyhole size={16} /></span>
+            {sidebarOpen && <span className="text-xs font-semibold">100% no navegador<span className="mt-0.5 block text-[10px] font-normal text-muted-foreground">Seus arquivos não saem do seu dispositivo</span></span>}
+          </div>
+        </div>
       </aside>
 
       {mobileOpen && <button className="fixed inset-0 z-30 bg-foreground/20 lg:hidden" aria-label="Fechar menu" onClick={() => setMobileOpen(false)} />}
@@ -184,7 +191,7 @@ function Index() {
           <div className="flex h-[76px] items-center justify-between px-5 sm:px-8 lg:px-10">
             <div className="flex items-center gap-3">
               <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Abrir menu"><Menu /></Button>
-              <div><p className="text-[10px] font-bold uppercase text-primary">Editor PDF / {view === "home" ? "início" : view === "editor" ? "documentos" : "segurança"}</p><h1 className="mt-1 text-lg font-extrabold sm:text-xl">{view === "home" ? "Visão geral" : view === "editor" ? "Editar PDF" : "Segurança"}</h1></div>
+              <div><p className="text-[10px] font-bold uppercase text-primary">{APP_NAME} / {view === "home" ? "início" : view === "editor" ? "documentos" : "segurança"}</p><h1 className="mt-1 text-lg font-extrabold sm:text-xl">{view === "home" ? "Visão geral" : view === "editor" ? "Editar PDF" : "Segurança"}</h1></div>
             </div>
             <Button variant="outline" size="sm"><HelpCircle /> <span className="hidden sm:inline">Ajuda</span></Button>
           </div>
@@ -215,7 +222,7 @@ function HomeView({ onEdit }: { onEdit: () => void }) {
     <section className="grid min-h-[440px] items-center gap-10 overflow-hidden rounded-lg border border-border bg-card px-7 py-10 shadow-sm sm:px-12 lg:grid-cols-[1.05fr_.95fr] lg:px-16">
       <div className="animate-welcome">
         <span className="inline-flex items-center gap-2 text-xs font-bold uppercase text-primary"><Sparkles size={15} /> Seu espaço de documentos</span>
-        <h2 className="mt-5 max-w-xl text-4xl font-extrabold leading-tight sm:text-5xl">Olá!</h2>
+        <h2 className="mt-5 max-w-xl text-4xl font-extrabold leading-tight sm:text-5xl">Seus PDFs, do jeito que você precisa</h2>
         <p className="mt-5 max-w-xl text-base leading-7 text-muted-foreground">Edite seus arquivos PDF de forma simples: carregue um documento, escolha as páginas que deseja manter e gere uma nova versão pronta para baixar.</p>
         <Button variant="hero" size="hero" className="mt-8 w-full sm:w-auto" onClick={onEdit}><FilePenLine /> Editar PDF <ChevronRight /></Button>
       </div>
@@ -238,7 +245,7 @@ function SecurityView() {
     <section className="mb-8">
       <span className="inline-flex items-center gap-2 text-xs font-bold uppercase text-primary"><ShieldCheck size={15} /> Segurança</span>
       <h2 className="mt-4 max-w-2xl text-4xl font-extrabold leading-tight sm:text-5xl">Seus arquivos nunca saem do seu controle</h2>
-      <p className="mt-5 max-w-2xl text-base leading-7 text-muted-foreground">O editor foi desenhado para proteger a integridade dos documentos da sua empresa. Todo o processamento acontece dentro do seu navegador — nenhum arquivo é enviado, armazenado ou compartilhado com bancos de dados de terceiros.</p>
+      <p className="mt-5 max-w-2xl text-base leading-7 text-muted-foreground">O {APP_NAME} foi desenhado para proteger a integridade dos seus documentos. Todo o processamento acontece dentro do seu navegador — nenhum arquivo é enviado, armazenado ou compartilhado com bancos de dados de terceiros.</p>
     </section>
 
     <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">

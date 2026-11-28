@@ -6,6 +6,12 @@ import { loadImage, type PdfPage } from "@/lib/pdf";
 type Tool = "pen" | "highlight" | "rect" | "text" | "eraser";
 const MAX_UNDO = 20;
 
+/** Volta o canvas ao último snapshot do histórico. */
+function restoreLast(history: ImageData[], canvas: HTMLCanvasElement | null) {
+  const last = history.pop();
+  if (last) canvas?.getContext("2d")?.putImageData(last, 0, 0);
+}
+
 /**
  * Editor de anotações. A página aparece como fundo do canvas e tudo o que é
  * desenhado fica numa camada transparente separada — assim a página original
@@ -59,7 +65,7 @@ export function AnnotateDialog({
         !(e.target instanceof HTMLInputElement)
       ) {
         e.preventDefault();
-        undo();
+        restoreLast(history.current, canvasRef.current);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -146,8 +152,7 @@ export function AnnotateDialog({
   }
 
   function undo() {
-    const last = history.current.pop();
-    if (last) context().putImageData(last, 0, 0);
+    restoreLast(history.current, canvasRef.current);
   }
 
   function clearAll() {

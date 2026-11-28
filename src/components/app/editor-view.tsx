@@ -117,6 +117,8 @@ export function EditorView({
   const [zoom, setZoom] = useState(220);
   const [dragId, setDragId] = useState<string>();
   const gridRef = useRef<HTMLDivElement>(null);
+  // A grade só existe com páginas; refaz o listener quando ela aparece.
+  const hasPages = pages.length > 0;
   useEffect(() => {
     const el = gridRef.current;
     if (!el) return;
@@ -128,7 +130,7 @@ export function EditorView({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [pages.length > 0]);
+  }, [hasPages]);
   return (
     <div className="mx-auto max-w-[1180px] px-5 py-10 sm:px-8 lg:px-10">
       <div className="mb-8">

@@ -20,6 +20,9 @@ para servidor nenhum.
 - **PDFs com senha** — o app pede a senha para abrir o arquivo.
 - **Dividir** — gere um PDF por página ou um a cada N páginas (baixados num .zip).
 - **Comprimir** — qualidades média e baixa reduzem PDFs escaneados ou com muitas fotos.
+- **Instalar e usar offline** — instale como app (Chrome, Edge, Android) e use sem internet;
+  depois de instalado, dá para abrir PDFs direto pelo sistema ("Abrir com").
+- **Desfazer e refazer** — Ctrl+Z / Ctrl+Y em qualquer alteração nas páginas.
 - **Privacidade** — o processamento acontece em memória, no seu dispositivo.
 
 ## Rodando localmente

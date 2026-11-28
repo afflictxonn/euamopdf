@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { APP_NAME, BrandName, LogoMark } from "@/components/brand";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { InstallButton } from "@/components/install-button";
 import { AnnotateDialog } from "@/components/app/annotate-dialog";
 import { EditorView } from "@/components/app/editor-view";
 import { HelpDialog } from "@/components/app/help-dialog";
@@ -36,6 +37,11 @@ import {
   uid,
   type PdfPage,
 } from "@/lib/pdf";
+
+/** API de "file handling" de apps instalados (Chrome/Edge). */
+type LaunchQueue = {
+  setConsumer: (consumer: (params: { files?: FileSystemFileHandle[] }) => void) => void;
+};
 
 const DEFAULT_OUTPUT_NAME = "documento-editado";
 
@@ -84,6 +90,19 @@ function Index() {
   const [annotating, setAnnotating] = useState<PdfPage>();
   const [dropping, setDropping] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+
+  // App instalado: PDFs abertos pelo sistema ("Abrir com → EuAmoPDF") chegam aqui.
+  const processFilesRef = useRef(processFiles);
+  processFilesRef.current = processFiles;
+  useEffect(() => {
+    const launchQueue = (window as unknown as { launchQueue?: LaunchQueue }).launchQueue;
+    launchQueue?.setConsumer(async (params) => {
+      const handles = params.files ?? [];
+      if (!handles.length) return;
+      const files = await Promise.all(handles.map((handle) => handle.getFile()));
+      void processFilesRef.current(files);
+    });
+  }, []);
 
   // Ctrl+Z / Ctrl+Y (ou Ctrl+Shift+Z) no editor, fora de campos de texto e diálogos.
   const { undo, redo } = history;
@@ -373,6 +392,7 @@ function Index() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              <InstallButton />
               <ThemeToggle />
               <Button variant="outline" size="sm" onClick={() => setHelpOpen(true)}>
                 <HelpCircle /> <span className="hidden sm:inline">Ajuda</span>

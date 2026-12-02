@@ -19,6 +19,7 @@ export function HelpDialog({
     "Use “Editar” para reordenar, girar, anotar, duplicar ou remover páginas.",
     "Marque as páginas que devem ir para o novo arquivo.",
     "Dê um nome ao arquivo e clique em “Gerar novo PDF”.",
+    "Para trocar o formato (Word ⇄ PDF, PDF → JPG, Excel ⇄ CSV…), use “Converter” no menu.",
   ];
   const shortcuts: [string, string][] = [
     ["Ctrl + rodinha", "Zoom na grade de páginas"],

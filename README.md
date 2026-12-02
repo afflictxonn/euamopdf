@@ -1,8 +1,8 @@
 # EuAmoPDF
 
-Editor de PDF gratuito que roda **inteiramente no navegador**. Junte vários
-arquivos, reorganize, gire, anote e exporte um novo PDF — sem enviar nada
-para servidor nenhum.
+Editor e conversor de PDF gratuito que roda **inteiramente no navegador**. Junte
+vários arquivos, reorganize, gire, anote, converta entre formatos e exporte —
+sem enviar nada para servidor nenhum.
 
 **Acesse:** https://afflictxonn.github.io/euamopdf/
 
@@ -20,6 +20,9 @@ para servidor nenhum.
 - **PDFs com senha** — o app pede a senha para abrir o arquivo.
 - **Dividir** — gere um PDF por página ou um a cada N páginas (baixados num .zip).
 - **Comprimir** — qualidades média e baixa reduzem PDFs escaneados ou com muitas fotos.
+- **Converter arquivos** — Word → PDF, PDF → Word/JPG/PNG/texto, Excel ⇄ CSV, planilhas → PDF,
+  imagens (JPG, PNG, WebP, GIF, BMP, AVIF, SVG) entre si e para PDF, Markdown/HTML/TXT → PDF ou Word.
+  Vários arquivos de uma vez (baixados num .zip) e opção de juntar tudo num único PDF.
 - **Instalar e usar offline** — instale como app (Chrome, Edge, Android) e use sem internet;
   depois de instalado, dá para abrir PDFs direto pelo sistema ("Abrir com").
 - **Desfazer e refazer** — Ctrl+Z / Ctrl+Y em qualquer alteração nas páginas.

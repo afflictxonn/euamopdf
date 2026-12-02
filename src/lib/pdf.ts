@@ -70,29 +70,44 @@ function create2d(width: number, height: number) {
 /** Erro lançado quando o usuário desiste de digitar a senha de um PDF. */
 export class PasswordCancelledError extends Error {}
 
-export async function pdfFileToPages(file: File, onProgress: (message: string) => void) {
+/**
+ * Abre um PDF com o PDF.js, pedindo a senha se for protegido. Quem chama
+ * deve chamar `destroy()` ao terminar.
+ */
+export async function openPdf(bytes: Uint8Array, fileName: string) {
   const pdfjs = await import("pdfjs-dist");
   // Worker servido pelo próprio site (sem depender de CDN externa).
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const base = file.name.replace(/\.pdf$/i, "");
   // O PDF.js transfere o buffer para o worker; passa uma cópia e guarda o original.
   const task = pdfjs.getDocument({ data: bytes.slice() });
   let cancelled = false;
   task.onPassword = (update: (password: string) => void, reason: number) => {
     const wrong = reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD;
     const password = window.prompt(
-      `${wrong ? "Senha incorreta. " : ""}O arquivo "${file.name}" é protegido. Digite a senha:`,
+      `${wrong ? "Senha incorreta. " : ""}O arquivo "${fileName}" é protegido. Digite a senha:`,
     );
     if (password === null) {
       cancelled = true;
       void task.destroy();
     } else update(password);
   };
+  try {
+    const pdf = await task.promise;
+    return { pdf, destroy: () => task.destroy() };
+  } catch (error) {
+    await task.destroy();
+    if (cancelled) throw new PasswordCancelledError(fileName);
+    throw error;
+  }
+}
+
+export async function pdfFileToPages(file: File, onProgress: (message: string) => void) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const base = file.name.replace(/\.pdf$/i, "");
+  const { pdf, destroy } = await openPdf(bytes, file.name);
   const docId = uid();
   const pages: PdfPage[] = [];
   try {
-    const pdf = await task.promise;
     sources.set(docId, bytes);
     for (let n = 1; n <= pdf.numPages; n += 1) {
       onProgress(`Lendo ${file.name} — página ${n} de ${pdf.numPages}`);
@@ -113,11 +128,8 @@ export async function pdfFileToPages(file: File, onProgress: (message: string) =
       });
       page.cleanup();
     }
-  } catch (error) {
-    if (cancelled) throw new PasswordCancelledError(file.name);
-    throw error;
   } finally {
-    await task.destroy();
+    await destroy();
   }
   return pages;
 }

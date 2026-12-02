@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import {
+  ArrowLeftRight,
   FilePenLine,
   FilePlus2,
   HelpCircle,
@@ -17,6 +18,7 @@ import { APP_NAME, BrandName, LogoMark } from "@/components/brand";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { InstallButton } from "@/components/install-button";
 import { AnnotateDialog } from "@/components/app/annotate-dialog";
+import { ConvertView } from "@/components/app/convert-view";
 import { EditorView } from "@/components/app/editor-view";
 import { HelpDialog } from "@/components/app/help-dialog";
 import { HomeView } from "@/components/app/home-view";
@@ -45,7 +47,14 @@ type LaunchQueue = {
 
 const DEFAULT_OUTPUT_NAME = "documento-editado";
 
-type View = "home" | "editor" | "security";
+type View = "home" | "editor" | "convert" | "security";
+
+const VIEW_TITLES: Record<View, { crumb: string; title: string }> = {
+  home: { crumb: "início", title: "Visão geral" },
+  editor: { crumb: "documentos", title: "Editar PDF" },
+  convert: { crumb: "conversor", title: "Converter arquivos" },
+  security: { crumb: "segurança", title: "Segurança" },
+};
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -90,6 +99,7 @@ function Index() {
   const [annotating, setAnnotating] = useState<PdfPage>();
   const [dropping, setDropping] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [convertQueue, setConvertQueue] = useState<File[]>([]);
 
   // App instalado: PDFs abertos pelo sistema ("Abrir com → EuAmoPDF") chegam aqui.
   const processFilesRef = useRef(processFiles);
@@ -270,7 +280,10 @@ function Index() {
       e.preventDefault();
       dragDepth.current = 0;
       setDropping(false);
-      void processFiles(Array.from(e.dataTransfer.files));
+      const files = Array.from(e.dataTransfer.files);
+      // No conversor, os arquivos entram na fila de conversão; no resto, vão para o editor.
+      if (view === "convert") setConvertQueue((queue) => [...queue, ...files]);
+      else void processFiles(files);
     },
   };
 
@@ -319,6 +332,13 @@ function Index() {
               icon={<FilePenLine />}
               label="Editar PDF"
               onClick={() => chooseView("editor")}
+            />
+            <NavButton
+              active={view === "convert"}
+              compact={!sidebarOpen}
+              icon={<ArrowLeftRight />}
+              label="Converter"
+              onClick={() => chooseView("convert")}
             />
             <NavButton
               active={view === "security"}
@@ -383,11 +403,10 @@ function Index() {
               </Button>
               <div>
                 <p className="text-[10px] font-bold uppercase text-primary">
-                  {APP_NAME} /{" "}
-                  {view === "home" ? "início" : view === "editor" ? "documentos" : "segurança"}
+                  {APP_NAME} / {VIEW_TITLES[view].crumb}
                 </p>
                 <h1 className="mt-1 text-lg font-extrabold sm:text-xl">
-                  {view === "home" ? "Visão geral" : view === "editor" ? "Editar PDF" : "Segurança"}
+                  {VIEW_TITLES[view].title}
                 </h1>
               </div>
             </div>
@@ -402,7 +421,11 @@ function Index() {
         </header>
 
         {view === "home" ? (
-          <HomeView onEdit={openPicker} onSecurity={() => chooseView("security")} />
+          <HomeView
+            onEdit={openPicker}
+            onConvert={() => chooseView("convert")}
+            onSecurity={() => chooseView("security")}
+          />
         ) : view === "editor" ? (
           <EditorView
             pages={pages}
@@ -462,6 +485,12 @@ function Index() {
             onExport={exportPdf}
             onMove={movePage}
           />
+        ) : view === "convert" ? (
+          <ConvertView
+            files={convertQueue}
+            onFiles={setConvertQueue}
+            onOpenInEditor={(files) => void processFiles(files)}
+          />
         ) : (
           <SecurityView onEdit={openPicker} />
         )}
@@ -481,8 +510,14 @@ function Index() {
         <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center bg-primary/10 p-6 backdrop-blur-[2px]">
           <div className="flex flex-col items-center rounded-xl border-2 border-dashed border-primary bg-card px-10 py-8 text-center shadow-xl">
             <Upload className="text-primary" size={36} />
-            <strong className="mt-3 text-lg">Solte para adicionar</strong>
-            <span className="mt-1 text-sm text-muted-foreground">PDF, JPG, PNG ou WebP</span>
+            <strong className="mt-3 text-lg">
+              {view === "convert" ? "Solte para converter" : "Solte para adicionar"}
+            </strong>
+            <span className="mt-1 text-sm text-muted-foreground">
+              {view === "convert"
+                ? "PDF, Word, Excel, CSV, imagens, TXT, Markdown ou HTML"
+                : "PDF, JPG, PNG ou WebP"}
+            </span>
           </div>
         </div>
       )}

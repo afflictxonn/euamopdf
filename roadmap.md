@@ -20,11 +20,15 @@
 - [x] Desfazer/refazer na grade de páginas
 - [x] Instalar como app (PWA), funcionar offline e abrir PDFs pelo sistema
 - [x] Marcar páginas por intervalo e ações em lote (girar, remover, inverter ordem)
+- [x] Conversor de arquivos (Word, PDF, Excel/CSV, imagens, TXT, Markdown, HTML)
 
 ## Ideias para depois
 
 - [ ] Adicionar números de página e marca d'água na exportação
 - [ ] Assinar documentos (desenhar ou importar a assinatura)
-- [ ] Extrair imagens / converter páginas em JPG
+- [ ] Extrair as imagens embutidas de um PDF
+- [ ] Converter: reconhecer tabelas ao transformar PDF em Word
+- [ ] Converter: cabeçalhos, rodapés e notas de rodapé do Word
+- [ ] Converter: PowerPoint (.pptx) e OpenDocument (.odt/.ods)
 - [ ] Reconhecimento de texto (OCR) em PDFs escaneados
 - [ ] Renderizar miniaturas sob demanda para PDFs muito grandes (centenas de páginas)

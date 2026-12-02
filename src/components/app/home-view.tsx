@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   Check,
   ChevronRight,
   FilePenLine,
@@ -41,7 +42,15 @@ const FEATURES = [
   },
 ];
 
-export function HomeView({ onEdit, onSecurity }: { onEdit: () => void; onSecurity: () => void }) {
+export function HomeView({
+  onEdit,
+  onConvert,
+  onSecurity,
+}: {
+  onEdit: () => void;
+  onConvert: () => void;
+  onSecurity: () => void;
+}) {
   return (
     <div className="mx-auto max-w-[1180px] px-5 py-10 sm:px-8 lg:px-10 lg:py-16">
       <section className="grid min-h-[440px] items-center gap-10 overflow-hidden rounded-lg border border-border bg-card px-7 py-10 shadow-sm sm:px-12 lg:grid-cols-[1.05fr_.95fr] lg:px-16">
@@ -53,8 +62,9 @@ export function HomeView({ onEdit, onSecurity }: { onEdit: () => void; onSecurit
             Seus PDFs, do jeito que você precisa
           </h2>
           <p className="mt-5 max-w-xl text-base leading-7 text-muted-foreground">
-            Junte, organize, gire e anote seus PDFs de forma simples. Clique no botão abaixo ou
-            arraste os arquivos para qualquer lugar desta página — tudo acontece no seu navegador.
+            Junte, organize, gire, anote e converta seus PDFs de forma simples. Clique no botão
+            abaixo ou arraste os arquivos para qualquer lugar desta página — tudo acontece no seu
+            navegador.
           </p>
           <Button variant="hero" size="hero" className="mt-8 w-full sm:w-auto" onClick={onEdit}>
             <FilePenLine /> Editar PDF <ChevronRight />
@@ -92,6 +102,12 @@ export function HomeView({ onEdit, onSecurity }: { onEdit: () => void; onSecurit
           {FEATURES.map((feature) => (
             <FeatureCard key={feature.title} {...feature} onClick={onEdit} />
           ))}
+          <FeatureCard
+            icon={<ArrowLeftRight />}
+            title="Converter arquivos"
+            description="Word ⇄ PDF, PDF para JPG, Excel ⇄ CSV, imagens e mais."
+            onClick={onConvert}
+          />
           <FeatureCard
             icon={<LockKeyhole />}
             title="100% privado"

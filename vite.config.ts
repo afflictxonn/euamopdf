@@ -1,15 +1,12 @@
-// @lovable.dev/vite-tanstack-config already includes the following — do NOT add them manually
-// or the app will break with duplicate plugins:
-//   - TanStack devtools (dev-only, first), tanstackStart, viteReact, tailwindcss, tsConfigPaths,
-//     nitro (build-only using cloudflare as a default target), VITE_* env injection, @ path alias,
-//     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
-// You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
-import { defineConfig } from "@lovable.dev/vite-tanstack-config";
-import type { Plugin } from "vite";
+import tailwindcss from "@tailwindcss/vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
+import { defineConfig, type Plugin } from "vite";
 
-// Build estático para o GitHub Pages: ative com STATIC_BASE=/nome-do-repo/.
-// Sem a variável, o build continua igual (servidor SSR, usado pelo Lovable).
-const staticBase = process.env["STATIC_BASE"];
+// O app roda inteiro no navegador: o build é estático (página inicial
+// pré-renderizada), pronto para qualquer hospedagem de arquivos.
+// Para publicar num subcaminho (GitHub Pages), use STATIC_BASE=/nome-do-repo/.
+const base = process.env["STATIC_BASE"] ?? "/";
 
 /**
  * Gera precache.json com todos os arquivos do app (JS, CSS, worker do PDF.js…).
@@ -28,25 +25,25 @@ const precacheManifest: Plugin = {
   },
 };
 
-export default defineConfig(
-  staticBase
-    ? {
-        vite: { base: staticBase },
-        plugins: [precacheManifest],
-        nitro: false,
-        tanstackStart: {
-          server: { entry: "server" },
-          // Gera o HTML da página inicial no build; o resto roda no navegador.
-          prerender: { enabled: true, crawlLinks: false },
-          pages: [{ path: "/" }],
-        },
-      }
-    : {
-        plugins: [precacheManifest],
-        tanstackStart: {
-          // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-          // nitro/vite builds from this
-          server: { entry: "server" },
-        },
-      },
-);
+export default defineConfig({
+  base,
+  server: { port: 8080 },
+  resolve: {
+    // Usa os "paths" do tsconfig.json (ex.: "@/" → src/).
+    tsconfigPaths: true,
+    // Uma única cópia do React (evita "Invalid hook call" com dependências duplicadas).
+    dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime"],
+  },
+  plugins: [
+    tailwindcss(),
+    tanstackStart({
+      // src/server.ts: devolve uma página de erro amigável se a renderização falhar.
+      server: { entry: "server" },
+      // Gera o HTML da página inicial no build; o resto roda no navegador.
+      prerender: { enabled: true, crawlLinks: false },
+      pages: [{ path: "/" }],
+    }),
+    viteReact(),
+    precacheManifest,
+  ],
+});

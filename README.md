@@ -48,16 +48,18 @@ Outros scripts:
 
 ## Publicação
 
+O build é estático (a página inicial é pré-renderizada) e a saída fica em
+`dist/client` — basta servir essa pasta em qualquer hospedagem de arquivos.
+
 Cada push na branch `main` publica o site no GitHub Pages pelo workflow
-[`deploy-pages.yml`](.github/workflows/deploy-pages.yml). Ele gera um build
-estático (a página inicial é pré-renderizada) definindo `STATIC_BASE` com o
-caminho do repositório:
+[`deploy-pages.yml`](.github/workflows/deploy-pages.yml), que define
+`STATIC_BASE` com o caminho do repositório:
 
 ```sh
-STATIC_BASE=/euamopdf/ npm run build   # saída em dist/client
+STATIC_BASE=/euamopdf/ npm run build   # site servido em /euamopdf/
 ```
 
-Sem `STATIC_BASE`, o build continua gerando o servidor SSR padrão.
+Sem `STATIC_BASE`, o site é gerado para a raiz do domínio (`/`).
 
 ## Tecnologias
 

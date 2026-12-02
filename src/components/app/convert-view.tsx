@@ -34,19 +34,52 @@ import {
   type Target,
 } from "@/lib/convert";
 
-/** Conversões em destaque no estado vazio. */
-const POPULAR: [string, string][] = [
-  ["Word", "PDF"],
-  ["PDF", "Word"],
-  ["PDF", "JPG"],
-  ["Imagens", "PDF"],
-  ["Excel", "PDF"],
-  ["Excel", "CSV"],
-  ["CSV", "Excel"],
-  ["HEIC/WebP", "JPG"],
-  ["Markdown", "Word"],
-  ["HTML", "PDF"],
+type Shortcut = {
+  /** Selo do formato de entrada (ex.: "DOCX"). */
+  from: string;
+  to: Target;
+  title: string;
+  /** Tipos aceitos pelo seletor de arquivos ao usar o atalho. */
+  accept: string;
+};
+
+const IMAGE_ACCEPT = ".jpg,.jpeg,.png,.webp,.gif,.bmp,.avif,.svg,.heic,.heif";
+
+/** Conversões em destaque no estado vazio: um clique abre o seletor já filtrado. */
+const SHORTCUTS: Shortcut[] = [
+  { from: "DOCX", to: "pdf", title: "Word para PDF", accept: ".docx" },
+  { from: "PDF", to: "docx", title: "PDF para Word", accept: ".pdf" },
+  { from: "PDF", to: "jpg", title: "PDF para JPG", accept: ".pdf" },
+  { from: "IMG", to: "pdf", title: "Imagens para PDF", accept: IMAGE_ACCEPT },
+  { from: "XLSX", to: "pdf", title: "Excel para PDF", accept: ".xlsx" },
+  { from: "XLSX", to: "csv", title: "Excel para CSV", accept: ".xlsx" },
+  { from: "CSV", to: "xlsx", title: "CSV para Excel", accept: ".csv" },
+  { from: "HEIC", to: "jpg", title: "HEIC/WebP para JPG", accept: ".heic,.heif,.webp" },
+  { from: "MD", to: "docx", title: "Markdown para Word", accept: ".md,.markdown" },
+  { from: "HTML", to: "pdf", title: "HTML para PDF", accept: ".html,.htm" },
 ];
+
+/** Cor do selo de cada formato (família de arquivo). */
+function badgeTone(label: string) {
+  const key = label.toUpperCase();
+  if (key === "PDF") return "bg-primary/12 text-primary dark:bg-primary/25 dark:text-red-300";
+  if (key === "DOCX" || key === "WORD") return "bg-blue-500/12 text-blue-700 dark:text-blue-300";
+  if (key === "XLSX" || key === "CSV")
+    return "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300";
+  if (["JPG", "PNG", "WEBP", "IMG", "HEIC"].includes(key))
+    return "bg-amber-500/15 text-amber-700 dark:text-amber-300";
+  return "bg-violet-500/12 text-violet-700 dark:text-violet-300";
+}
+
+function FormatBadge({ label, className = "" }: { label: string; className?: string }) {
+  return (
+    <span
+      className={`inline-flex h-6 shrink-0 items-center justify-center rounded px-1.5 text-[9.5px] font-extrabold leading-none tracking-wide ${badgeTone(label)} ${className}`}
+    >
+      {label}
+    </span>
+  );
+}
 
 const TARGET_ORDER: Target[] = [
   "pdf",
@@ -124,6 +157,8 @@ type Props = {
 export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [target, setTarget] = useState<Target>();
+  /** Saída escolhida por um atalho, aplicada quando os arquivos chegarem. */
+  const [preferred, setPreferred] = useState<Target>();
   const [options, setOptions] = useState<ConvertOptions>(DEFAULT_CONVERT_OPTIONS);
   const [progress, setProgress] = useState("");
   const [result, setResult] = useState<ConvertResult>();
@@ -145,11 +180,14 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
   // Escolhe automaticamente a saída mais comum ao trocar os arquivos.
   useEffect(() => {
     if (!targets.length) setTarget(undefined);
-    else if (!target || !targets.some((t) => t.id === target)) {
+    else if (preferred && targets.some((t) => t.id === preferred)) {
+      setTarget(preferred);
+      setPreferred(undefined);
+    } else if (!target || !targets.some((t) => t.id === target)) {
       const best = [...targets].sort((a, b) => b.count - a.count)[0]!;
       setTarget(best.id);
     }
-  }, [targets, target]);
+  }, [targets, target, preferred]);
 
   useEffect(() => setResult(undefined), [files, target]);
 
@@ -163,9 +201,28 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
     if (list.length) onFiles([...files, ...list]);
   }
 
+  /** Abre o seletor; um atalho filtra os tipos e já escolhe a saída. */
+  function pickFiles(shortcut?: Shortcut) {
+    const input = inputRef.current;
+    if (!input) return;
+    input.accept = shortcut?.accept ?? ACCEPTED_CONVERT_FILES;
+    setPreferred(shortcut?.to);
+    // Seletor fechado sem escolher: desfaz o filtro e a saída do atalho.
+    input.addEventListener(
+      "cancel",
+      () => {
+        input.accept = ACCEPTED_CONVERT_FILES;
+        setPreferred(undefined);
+      },
+      { once: true },
+    );
+    input.click();
+  }
+
   function handleInput(event: ChangeEvent<HTMLInputElement>) {
     addFiles(Array.from(event.target.files ?? []));
     event.target.value = "";
+    event.target.accept = ACCEPTED_CONVERT_FILES;
   }
 
   async function run() {
@@ -228,12 +285,7 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
               </div>
               {files.length > 0 && (
                 <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => inputRef.current?.click()}
-                    disabled={busy}
-                  >
+                  <Button variant="outline" size="sm" onClick={() => pickFiles()} disabled={busy}>
                     <Plus /> Adicionar
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => onFiles([])} disabled={busy}>
@@ -246,7 +298,7 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
             {files.length === 0 ? (
               <>
                 <button
-                  onClick={() => inputRef.current?.click()}
+                  onClick={() => pickFiles()}
                   className="flex min-h-56 w-full flex-col items-center justify-center rounded-lg border border-dashed border-input bg-muted/40 px-4 text-center text-muted-foreground transition hover:bg-accent"
                 >
                   <Upload size={32} />
@@ -257,16 +309,30 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
                     PDF, Word, Excel, CSV, imagens, TXT, Markdown ou HTML
                   </span>
                 </button>
-                <h4 className="mt-6 text-xs font-bold uppercase text-muted-foreground">
-                  Conversões mais usadas
-                </h4>
-                <ul className="mt-3 flex flex-wrap gap-2">
-                  {POPULAR.map(([from, to]) => (
-                    <li
-                      key={`${from}-${to}`}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1 text-xs font-semibold"
-                    >
-                      {from} <ArrowRight size={12} className="text-primary" /> {to}
+                <div className="mt-8 flex items-baseline justify-between gap-3">
+                  <h4 className="text-sm font-bold">Conversões mais usadas</h4>
+                  <span className="hidden text-xs text-muted-foreground sm:inline">
+                    Clique para escolher os arquivos
+                  </span>
+                </div>
+                <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+                  {SHORTCUTS.map((shortcut) => (
+                    <li key={shortcut.title}>
+                      <button
+                        type="button"
+                        onClick={() => pickFiles(shortcut)}
+                        className="group flex h-full w-full flex-col gap-2.5 rounded-lg border border-border bg-background p-3 text-left transition hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-muted/30 dark:hover:bg-muted/60"
+                      >
+                        <span className="flex items-center gap-1">
+                          <FormatBadge label={shortcut.from} />
+                          <ArrowRight
+                            size={12}
+                            className="shrink-0 text-muted-foreground transition group-hover:translate-x-0.5 group-hover:text-primary"
+                          />
+                          <FormatBadge label={TARGET_INFO[shortcut.to].ext.toUpperCase()} />
+                        </span>
+                        <span className="text-xs font-semibold leading-4">{shortcut.title}</span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -368,13 +434,46 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
 
         <aside className="space-y-4">
           <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
-            <h3 className="text-sm font-bold">
-              {target ? `Converter para ${TARGET_INFO[target].label}` : "Conversão"}
-            </h3>
-            {!target && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                Adicione arquivos para ver os formatos disponíveis.
-              </p>
+            {target ? (
+              <h3 className="text-sm font-bold">Converter para {TARGET_INFO[target].label}</h3>
+            ) : (
+              <>
+                <h3 className="text-sm font-bold">Como funciona</h3>
+                <ol className="mt-4">
+                  {[
+                    [
+                      "Adicione os arquivos",
+                      "PDF, Word, Excel, imagens ou textos — vários de uma vez.",
+                    ],
+                    [
+                      "Escolha o formato",
+                      "Só aparecem as saídas possíveis para o que você enviou.",
+                    ],
+                    ["Converta e baixe", "Vários arquivos chegam juntos num .zip."],
+                  ].map(([title, text], index, steps) => (
+                    <li key={title} className="relative flex gap-3 pb-5 last:pb-0">
+                      {index < steps.length - 1 && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-3 top-7 h-[calc(100%-1.75rem)] w-px bg-border"
+                        />
+                      )}
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-primary">
+                        {index + 1}
+                      </span>
+                      <span className="pt-0.5">
+                        <strong className="block text-xs">{title}</strong>
+                        <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                          {text}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+                <Button variant="outline" className="mt-5 w-full" onClick={() => pickFiles()}>
+                  <Upload /> Escolher arquivos
+                </Button>
+              </>
             )}
 
             {target === "pdf" && compatibleKinds.has("image") && (
@@ -473,16 +572,14 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
                 </div>
               </div>
             )}
-            <Button className="w-full" disabled={!compatible.length || busy} onClick={run}>
-              {busy ? <Loader2 className="animate-spin" /> : <ArrowLeftRight />}{" "}
-              <span className="truncate">
-                {busy
-                  ? progress
-                  : target
-                    ? `Converter para ${TARGET_INFO[target].label}`
-                    : "Converter"}
-              </span>
-            </Button>
+            {target && (
+              <Button className="w-full" disabled={!compatible.length || busy} onClick={run}>
+                {busy ? <Loader2 className="animate-spin" /> : <ArrowLeftRight />}{" "}
+                <span className="truncate">
+                  {busy ? progress : `Converter para ${TARGET_INFO[target].label}`}
+                </span>
+              </Button>
+            )}
             <p className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-muted-foreground">
               <LockKeyhole size={12} /> Processamento seguro no navegador
             </p>

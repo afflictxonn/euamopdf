@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowDownUp,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   FilePenLine,
   FilePlus2,
   FileText,
+  GripHorizontal,
   Loader2,
   LockKeyhole,
   Pencil,
@@ -48,6 +48,7 @@ const QUALITY_OPTIONS: { id: ExportQuality; label: string; hint: string }[] = [
 ];
 import { pageImageProps } from "@/components/app/page-image";
 import { parsePageRange } from "@/lib/page-range";
+import { usePageDrag } from "@/components/app/use-page-drag";
 
 type EditorProps = {
   pages: PdfPage[];
@@ -127,8 +128,14 @@ export function EditorView({
   const [range, setRange] = useState("");
   const [rangeError, setRangeError] = useState("");
   const [zoom, setZoom] = useState(220);
-  const [dragId, setDragId] = useState<string>();
   const gridRef = useRef<HTMLDivElement>(null);
+  const byId = new Map(pages.map((page) => [page.id, page]));
+  const { drag, order, ghostRef, handleProps, snapshot, announce } = usePageDrag(
+    pages.map((page) => page.id),
+    gridRef,
+    onMove,
+  );
+  const ghostPage = drag ? byId.get(drag.id) : undefined;
   // A grade só existe com páginas; refaz o listener quando ela aparece.
   const hasPages = pages.length > 0;
   useEffect(() => {
@@ -213,8 +220,8 @@ export function EditorView({
           </div>
           {editing && (
             <p className="mb-4 rounded-md bg-accent p-3 text-xs font-semibold text-accent-foreground">
-              Modo edição: arraste as páginas ou use as setas para mudar a ordem. Também dá para
-              girar, anotar, duplicar e remover.
+              Modo edição: segure o botão “Arrastar” embaixo da página e leve até a nova posição.
+              Também dá para girar, anotar, duplicar e remover.
             </p>
           )}
           {editing && pages.length > 0 && (
@@ -294,7 +301,10 @@ export function EditorView({
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={onReverse}
+                onClick={() => {
+                  snapshot();
+                  onReverse();
+                }}
                 disabled={pages.length < 2}
                 title="Inverter a ordem de todas as páginas"
               >
@@ -333,133 +343,167 @@ export function EditorView({
           {pages.length > 0 && (
             <div
               ref={gridRef}
-              className="grid gap-3"
+              className="relative grid gap-3"
               style={{
                 gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(zoom)}px, 1fr))`,
               }}
             >
-              {pages.map((page, index) => (
-                <article
-                  key={page.id}
-                  draggable={editing}
-                  onDragStart={() => setDragId(page.id)}
-                  onDragOver={(e) => editing && e.preventDefault()}
-                  onDrop={() => {
-                    if (dragId) onMove(dragId, index);
-                    setDragId(undefined);
-                  }}
-                  className={`relative rounded-lg border p-3 ${page.checked ? "border-primary bg-accent/50" : "border-border"} ${editing ? "cursor-grab" : ""} ${dragId === page.id ? "opacity-50" : ""}`}
-                >
-                  {editing && (
-                    <span className="absolute left-2 top-2 z-10 rounded bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">
-                      {index + 1}
-                    </span>
-                  )}
-                  <button
-                    onClick={() => onPreview(page)}
-                    className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-md bg-muted"
-                    aria-label={`Ampliar ${page.name}`}
+              {order.map((id, index) => {
+                const page = byId.get(id)!;
+                const isSlot = drag?.id === id;
+                return (
+                  <article
+                    key={page.id}
+                    data-page-id={page.id}
+                    className={`relative rounded-lg border p-3 transition-colors ${isSlot ? "border-2 border-dashed border-primary bg-primary/5" : page.checked ? "border-primary bg-accent/50" : "border-border bg-card"}`}
                   >
-                    <img
-                      {...pageImageProps(page, {
-                        transform: `rotate(${page.rotation}deg)${page.rotation % 180 ? " scale(0.75)" : ""}`,
-                      })}
-                      alt={page.name}
-                      draggable={false}
-                      className="max-h-full max-w-full object-contain transition-transform"
-                    />
-                  </button>
-                  {editing && (
-                    <div className="mt-2 flex flex-wrap justify-between gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        title="Mover para trás"
-                        aria-label="Mover para trás"
-                        disabled={index === 0}
-                        onClick={() => onMove(page.id, index - 1)}
+                    {isSlot && (
+                      <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 text-primary">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-sm font-extrabold text-primary-foreground shadow-md">
+                          {index + 1}
+                        </span>
+                        <span className="animate-pulse text-xs font-bold uppercase">
+                          Solte aqui
+                        </span>
+                      </div>
+                    )}
+                    <div className={isSlot ? "invisible" : undefined}>
+                      {editing && (
+                        <span className="absolute left-2 top-2 z-10 rounded bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">
+                          {index + 1}
+                        </span>
+                      )}
+                      <button
+                        onClick={() => onPreview(page)}
+                        className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-md bg-muted"
+                        aria-label={`Ampliar ${page.name}`}
                       >
-                        <ChevronLeft />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        title="Girar à esquerda"
-                        aria-label="Girar à esquerda"
-                        onClick={() => onRotate(page.id, -90)}
+                        <img
+                          {...pageImageProps(page, {
+                            transform: `rotate(${page.rotation}deg)${page.rotation % 180 ? " scale(0.75)" : ""}`,
+                          })}
+                          alt={page.name}
+                          draggable={false}
+                          className="max-h-full max-w-full object-contain transition-transform"
+                        />
+                      </button>
+                      {editing && (
+                        <div className="mt-2 flex flex-wrap justify-between gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            title="Girar à esquerda"
+                            aria-label="Girar à esquerda"
+                            onClick={() => onRotate(page.id, -90)}
+                          >
+                            <RotateCcw />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            title="Girar à direita"
+                            aria-label="Girar à direita"
+                            onClick={() => onRotate(page.id, 90)}
+                          >
+                            <RotateCw />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            title="Anotar página"
+                            aria-label="Anotar página"
+                            onClick={() => onAnnotate(page)}
+                          >
+                            <Pencil />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            title="Duplicar página"
+                            aria-label="Duplicar página"
+                            onClick={() => onDuplicate(page.id)}
+                          >
+                            <Copy />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive"
+                            title="Remover página"
+                            aria-label="Remover página"
+                            onClick={() => onRemove(page.id)}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </div>
+                      )}
+                      <button
+                        onClick={() => onToggle(page.id)}
+                        className="mt-2 flex w-full items-center gap-2 text-left text-xs font-semibold"
                       >
-                        <RotateCcw />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        title="Girar à direita"
-                        aria-label="Girar à direita"
-                        onClick={() => onRotate(page.id, 90)}
-                      >
-                        <RotateCw />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        title="Anotar página"
-                        aria-label="Anotar página"
-                        onClick={() => onAnnotate(page)}
-                      >
-                        <Pencil />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        title="Duplicar página"
-                        aria-label="Duplicar página"
-                        onClick={() => onDuplicate(page.id)}
-                      >
-                        <Copy />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-destructive"
-                        title="Remover página"
-                        aria-label="Remover página"
-                        onClick={() => onRemove(page.id)}
-                      >
-                        <Trash2 />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        title="Mover para frente"
-                        aria-label="Mover para frente"
-                        disabled={index === pages.length - 1}
-                        onClick={() => onMove(page.id, index + 1)}
-                      >
-                        <ChevronRight />
-                      </Button>
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border ${page.checked ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}
+                        >
+                          {page.checked && <Check size={13} />}
+                        </span>
+                        <span className="truncate">{page.name}</span>
+                      </button>
+                      {editing && pages.length > 1 && (
+                        <button
+                          type="button"
+                          {...handleProps(page.id)}
+                          title="Segure e arraste para mudar a ordem (ou use as setas do teclado)"
+                          aria-label={`Mover ${page.name}, posição ${index + 1} de ${pages.length}. Use as setas para mudar a ordem.`}
+                          className="group mt-2 flex w-full cursor-grab touch-none select-none items-center justify-center gap-1.5 rounded-md border border-dashed border-input py-1.5 text-xs font-semibold text-muted-foreground transition hover:border-primary hover:bg-primary/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing active:scale-95"
+                        >
+                          <GripHorizontal size={15} className="transition group-hover:scale-110" />
+                          Arrastar
+                        </button>
+                      )}
                     </div>
-                  )}
-                  <button
-                    onClick={() => onToggle(page.id)}
-                    className="mt-2 flex w-full items-center gap-2 text-left text-xs font-semibold"
-                  >
-                    <span
-                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border ${page.checked ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}
-                    >
-                      {page.checked && <Check size={13} />}
-                    </span>
-                    <span className="truncate">{page.name}</span>
-                  </button>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           )}
+          <p className="sr-only" role="status" aria-live="polite">
+            {announce}
+          </p>
+          {drag &&
+            ghostPage &&
+            createPortal(
+              <div
+                ref={ghostRef}
+                aria-hidden
+                className="pointer-events-none fixed left-0 top-0 z-[100]"
+                style={{ width: drag.width }}
+              >
+                <div className="relative rounded-lg border-2 border-primary bg-card p-3 shadow-2xl ring-4 ring-primary/20">
+                  <span className="absolute left-2 top-2 z-10 rounded bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">
+                    {drag.over + 1}
+                  </span>
+                  <div className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-md bg-muted">
+                    <img
+                      {...pageImageProps(ghostPage, {
+                        transform: `rotate(${ghostPage.rotation}deg)${ghostPage.rotation % 180 ? " scale(0.75)" : ""}`,
+                      })}
+                      alt=""
+                      draggable={false}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                  <p className="mt-2 flex items-center gap-1.5 truncate text-xs font-semibold">
+                    <GripHorizontal size={14} className="shrink-0 text-primary" />
+                    <span className="truncate">{ghostPage.name}</span>
+                  </p>
+                </div>
+              </div>,
+              document.body,
+            )}
         </section>
         <aside className="space-y-4">
           <section className="rounded-lg border border-border bg-card p-5 shadow-sm">

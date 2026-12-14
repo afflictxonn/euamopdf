@@ -104,7 +104,7 @@ const charWidths = new WeakMap<PDFFont, Map<string, number>>();
  * kerning (ex.: "Te"), mas o `drawText` desenha sem ele — medir com kerning
  * faria o trecho seguinte começar por cima do anterior.
  */
-function textWidth(font: PDFFont, text: string, size: number) {
+export function textWidth(font: PDFFont, text: string, size: number) {
   let cache = charWidths.get(font);
   if (!cache) charWidths.set(font, (cache = new Map()));
   let units = 0;
@@ -117,7 +117,7 @@ function textWidth(font: PDFFont, text: string, size: number) {
 }
 
 /** Rede de segurança: troca o que a fonte padrão não consegue desenhar. */
-function makeSanitizer(font: PDFFont) {
+export function makeSanitizer(font: PDFFont) {
   const supported = new Set(font.getCharacterSet());
   const cache = new Map<string, string>();
   return (text: string) =>

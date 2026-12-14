@@ -143,6 +143,8 @@ export type ConvertOptions = {
   pageSize: PageSize;
   /** PDF → Word/HTML: texto editável ou páginas como imagem. */
   pdfMode: "text" | "images";
+  /** Word → PDF: páginas iguais às do Word ou só o texto (arquivo leve). */
+  docxMode: "layout" | "text";
   /** Separador do CSV gerado (";" abre direto no Excel em português). */
   csvDelimiter: ";" | ",";
   /** Juntar vários arquivos num único PDF. */
@@ -154,6 +156,7 @@ export const DEFAULT_CONVERT_OPTIONS: ConvertOptions = {
   quality: 0.9,
   pageSize: "a4",
   pdfMode: "text",
+  docxMode: "layout",
   csvDelimiter: ";",
   mergePdf: false,
 };
@@ -303,6 +306,16 @@ export async function convertFile(
       data: toCsv(sheet.rows),
       mime: info.mime,
     }));
+  }
+
+  if (kind === "docx" && target === "pdf" && options.docxMode === "layout") {
+    try {
+      return single(await (await import("./docx-layout")).docxToPdfLayout(bytes, base, onProgress));
+    } catch (error) {
+      // Sem a renderização fiel (navegador sem suporte, arquivo estranho):
+      // cai para a conversão só com o texto e a formatação básica.
+      console.warn("Conversão fiel do Word falhou; usando a simplificada.", error);
+    }
   }
 
   onProgress("Lendo o arquivo...");

@@ -125,7 +125,11 @@ function conversionNotes(kinds: Set<SourceKind>, target: Target, options: Conver
   if (kinds.has("pdf") && (target === "txt" || target === "md")) {
     notes.push("PDF: extrai o texto. PDFs escaneados (só imagem) não têm texto para extrair.");
   }
-  if (kinds.has("docx") && target !== "txt") {
+  if (kinds.has("docx") && target === "pdf" && options.docxMode === "layout") {
+    notes.push(
+      "Word: as páginas saem como no Word (fontes, tabelas, imagens, cabeçalhos e rodapés), com o texto selecionável e pesquisável.",
+    );
+  } else if (kinds.has("docx") && target !== "txt") {
     notes.push(
       "Word: mantém textos, formatação, listas, tabelas e imagens. Cabeçalhos, rodapés e notas de rodapé ficam de fora.",
     );
@@ -502,6 +506,25 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
                   </span>
                 </span>
               </label>
+            )}
+            {target === "pdf" && compatibleKinds.has("docx") && (
+              <Segmented
+                label="Documentos do Word"
+                value={options.docxMode}
+                onChange={(v) => set("docxMode", v)}
+                options={[
+                  {
+                    id: "layout",
+                    label: "Igual ao Word",
+                    hint: "Mantém o visual de cada página. Arquivo maior.",
+                  },
+                  {
+                    id: "text",
+                    label: "Leve",
+                    hint: "Só texto e formatação básica, com outro layout. Arquivo pequeno.",
+                  },
+                ]}
+              />
             )}
             {(target === "jpg" || target === "png") && compatibleKinds.has("pdf") && (
               <Segmented

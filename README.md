@@ -17,7 +17,10 @@ sem enviar nada para servidor nenhum.
   a fonte, o tamanho, a cor, negrito/itálico/sublinhado e o alinhamento; mova, alargue ou apague
   caixas e adicione parágrafos novos (também sobre imagens). O texto antigo é removido de verdade
   e o novo continua selecionável. O texto editado usa fontes padrão (Helvetica, Times, Courier).
-- **Anotar** — caneta, marca-texto, retângulo, texto e borracha sobre a página.
+- **Marcar e comentar** — aba “Marcar”: realce, sublinhado e tachado sobre o texto, caneta e
+  marca-texto livres, retângulo, elipse, linha, seta, caixas de texto e comentários. Selecione
+  para mover, mudar a cor ou apagar; tem desfazer próprio. Ao salvar, tudo vira anotação de
+  verdade do PDF (aparece e pode ser editada em qualquer leitor, como Acrobat ou o navegador).
 - **Selecionar páginas** — escolha só as páginas que vão para o novo arquivo.
 - **Qualidade original** — páginas de PDF são copiadas do arquivo de origem: o texto continua
   selecionável e pesquisável, e o tamanho e a orientação são mantidos.
@@ -72,7 +75,8 @@ Sem `STATIC_BASE`, o site é gerado para a raiz do domínio (`/`).
 - [PDF.js](https://mozilla.github.io/pdf.js/) para ler e renderizar PDFs
 - [pdf-lib](https://pdf-lib.js.org/) para montar o arquivo final
 - [MuPDF.js](https://mupdf.readthedocs.io/) (WebAssembly, num worker) para ler e remover o texto
-  na edição de texto — carregado só quando a aba “Editar texto” é aberta
+  na edição de texto e para gravar as anotações da aba “Marcar” — carregado só quando uma
+  dessas abas é usada
 
 ## Licença
 

@@ -2,15 +2,22 @@
 // - extract: lê os parágrafos de uma página, com fonte, tamanho e cor.
 // - redact: copia a página para um PDF novo e apaga de verdade o texto das
 //   áreas indicadas (sem tarja preta; imagens e desenhos ficam intactos).
+// - select: áreas do texto entre dois pontos (seleção para realçar).
+// - annotate: copia a página para um PDF novo com as marcações como anotações.
 import type * as Mupdf from "mupdf";
+import type { Markup, Point, Quad } from "../markup/types";
+import { NOTE_SIZE } from "../markup/types";
 import type { FontFamily, PageText, Paragraph, Rect, TextAlign, TextBlock, TextRun } from "./types";
 
 export type WorkerRequest = { id: number; docId: string; bytes?: Uint8Array; index: number } & (
-  { op: "extract" } | { op: "redact"; rects: Rect[] }
+  | { op: "extract" }
+  | { op: "redact"; rects: Rect[] }
+  | { op: "select"; a: Point; b: Point }
+  | { op: "annotate"; markups: Markup[] }
 );
 
 export type WorkerResponse =
-  | { id: number; ok: true; result: PageText | Uint8Array }
+  | { id: number; ok: true; result: PageText | Uint8Array | Quad[] }
   | { id: number; ok: false; error: string; code?: "password" | "missing" };
 
 class CodedError extends Error {
@@ -276,10 +283,23 @@ function extract(doc: Mupdf.PDFDocument, index: number): PageText {
 
 // --- Apagar texto -----------------------------------------------------------
 
-function redact(src: Mupdf.PDFDocument, index: number, rects: Rect[]) {
+/** PDF novo só com a página `index` (a original fica intacta). */
+function copyPage(src: Mupdf.PDFDocument, index: number) {
   const out = new mupdf.PDFDocument();
   out.graftPage(-1, src, index);
-  const page = out.loadPage(0);
+  return { out, page: out.loadPage(0) };
+}
+
+function save(out: Mupdf.PDFDocument) {
+  const buffer = out.saveToBuffer("compress,garbage");
+  const bytes = buffer.asUint8Array().slice();
+  buffer.destroy();
+  out.destroy();
+  return bytes;
+}
+
+function redact(src: Mupdf.PDFDocument, index: number, rects: Rect[]) {
+  const { out, page } = copyPage(src, index);
   for (const [x0, y0, x1, y1] of rects) {
     // Encolhe a área na vertical: pega as letras da linha, não as vizinhas.
     const inset = (y1 - y0) * 0.25;
@@ -295,11 +315,95 @@ function redact(src: Mupdf.PDFDocument, index: number, rects: Rect[]) {
     );
   }
   page.destroy();
-  const buffer = out.saveToBuffer("compress,garbage");
-  const bytes = buffer.asUint8Array().slice();
-  buffer.destroy();
-  out.destroy();
-  return bytes;
+  return save(out);
+}
+
+// --- Seleção de texto -------------------------------------------------------
+
+// Texto estruturado das últimas páginas usadas (a seleção pede muitas vezes).
+const texts = new Map<string, { page: Mupdf.PDFPage; text: Mupdf.StructuredText }>();
+
+function select(docId: string, doc: Mupdf.PDFDocument, index: number, a: Point, b: Point) {
+  const key = `${docId}:${index}`;
+  let entry = texts.get(key);
+  if (!entry) {
+    const page = doc.loadPage(index);
+    entry = { page, text: page.toStructuredText("") };
+    texts.set(key, entry);
+    if (texts.size > 4) {
+      const [oldKey, old] = texts.entries().next().value!;
+      old.text.destroy();
+      old.page.destroy();
+      texts.delete(oldKey);
+    }
+  }
+  return entry.text.highlight(a, b, 500) as Quad[];
+}
+
+// --- Anotações --------------------------------------------------------------
+
+function rgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16) || 0;
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+const TEXT_MARKS = { highlight: "Highlight", underline: "Underline", strike: "StrikeOut" } as const;
+
+function annotate(src: Mupdf.PDFDocument, index: number, markups: Markup[]) {
+  const { out, page } = copyPage(src, index);
+  const now = new Date();
+  for (const m of markups) {
+    let annot: Mupdf.PDFAnnotation;
+    switch (m.kind) {
+      case "highlight":
+      case "underline":
+      case "strike":
+        annot = page.createAnnotation(TEXT_MARKS[m.kind]);
+        annot.setQuadPoints(m.quads);
+        break;
+      case "ink":
+        annot = page.createAnnotation("Ink");
+        annot.setInkList(m.paths);
+        annot.setBorderWidth(m.width);
+        if (m.opacity < 1) annot.setOpacity(m.opacity);
+        break;
+      case "rect":
+      case "ellipse":
+        annot = page.createAnnotation(m.kind === "rect" ? "Square" : "Circle");
+        annot.setRect(m.rect);
+        annot.setBorderWidth(m.width);
+        if (m.fill) annot.setInteriorColor(rgb(m.fill));
+        break;
+      case "line":
+      case "arrow":
+        annot = page.createAnnotation("Line");
+        annot.setLine(m.a, m.b);
+        annot.setBorderWidth(m.width);
+        if (m.kind === "arrow") annot.setLineEndingStyles("None", "OpenArrow");
+        break;
+      case "textbox":
+        annot = page.createAnnotation("FreeText");
+        annot.setRect(m.rect);
+        annot.setContents(m.text);
+        annot.setDefaultAppearance("Helv", m.size, rgb(m.color));
+        annot.setBorderWidth(0);
+        break;
+      case "note":
+        annot = page.createAnnotation("Text");
+        annot.setRect([m.at[0], m.at[1], m.at[0] + NOTE_SIZE, m.at[1] + NOTE_SIZE]);
+        annot.setContents(m.text);
+        annot.setIcon("Comment");
+        break;
+    }
+    if (m.kind !== "textbox") annot.setColor(rgb(m.color));
+    annot.setAuthor("EuAmoPDF");
+    annot.setCreationDate(now);
+    annot.setModificationDate(now);
+    annot.update();
+  }
+  page.update();
+  page.destroy();
+  return save(out);
 }
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
@@ -308,8 +412,21 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   try {
     await ready;
     const doc = openDoc(req.docId, req.bytes);
-    const result =
-      req.op === "extract" ? extract(doc, req.index) : redact(doc, req.index, req.rects);
+    let result: PageText | Uint8Array | Quad[];
+    switch (req.op) {
+      case "extract":
+        result = extract(doc, req.index);
+        break;
+      case "redact":
+        result = redact(doc, req.index, req.rects);
+        break;
+      case "select":
+        result = select(req.docId, doc, req.index, req.a, req.b);
+        break;
+      case "annotate":
+        result = annotate(doc, req.index, req.markups);
+        break;
+    }
     res = { id: req.id, ok: true, result };
   } catch (error) {
     res = {

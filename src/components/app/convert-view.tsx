@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -18,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dropzone, PageHeader, SlidingPill } from "@/components/fx";
 import { downloadBlob, formatBytes } from "@/lib/pdf";
 import {
   ACCEPTED_CONVERT_FILES,
@@ -265,19 +274,16 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
 
   return (
     <div className="mx-auto max-w-[1180px] px-5 py-10 sm:px-8 lg:px-10">
-      <div className="mb-8">
-        <span className="inline-flex items-center gap-2 text-xs font-bold uppercase text-primary">
-          <ArrowLeftRight size={15} /> Conversor
-        </span>
-        <h2 className="mt-3 text-3xl font-extrabold">Converta seus arquivos</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Word, PDF, Excel, imagens e textos — de um formato para outro, sem sair do navegador.
-        </p>
-      </div>
+      <PageHeader
+        icon={<ArrowLeftRight />}
+        eyebrow="Conversor"
+        title="Converta seus arquivos"
+        description="Word, PDF, Excel, imagens e textos — de um formato para outro, sem sair do navegador."
+      />
 
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_340px]">
         <div className="space-y-5">
-          <section className="rounded-lg border border-border bg-card p-5 shadow-sm sm:p-7">
+          <section className="spotlight rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-7">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-bold">Arquivos</h3>
@@ -301,18 +307,11 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
 
             {files.length === 0 ? (
               <>
-                <button
+                <Dropzone
                   onClick={() => pickFiles()}
-                  className="flex min-h-56 w-full flex-col items-center justify-center rounded-lg border border-dashed border-input bg-muted/40 px-4 text-center text-muted-foreground transition hover:bg-accent"
-                >
-                  <Upload size={32} />
-                  <strong className="mt-4 text-sm text-foreground">
-                    Escolha ou arraste arquivos para cá
-                  </strong>
-                  <span className="mt-1 text-xs">
-                    PDF, Word, Excel, CSV, imagens, TXT, Markdown ou HTML
-                  </span>
-                </button>
+                  title="Escolha ou arraste arquivos para cá"
+                  hint="PDF, Word, Excel, CSV, imagens, TXT, Markdown ou HTML"
+                />
                 <div className="mt-8 flex items-baseline justify-between gap-3">
                   <h4 className="text-sm font-bold">Conversões mais usadas</h4>
                   <span className="hidden text-xs text-muted-foreground sm:inline">
@@ -320,18 +319,23 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
                   </span>
                 </div>
                 <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-                  {SHORTCUTS.map((shortcut) => (
-                    <li key={shortcut.title}>
+                  {SHORTCUTS.map((shortcut, i) => (
+                    <li
+                      key={shortcut.title}
+                      className="animate-in fade-in-0 slide-in-from-bottom-2 duration-500"
+                      style={{ animationDelay: `${i * 40}ms`, animationFillMode: "both" }}
+                    >
                       <button
                         type="button"
                         onClick={() => pickFiles(shortcut)}
-                        className="group flex h-full w-full flex-col gap-2.5 rounded-lg border border-border bg-background p-3 text-left transition hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-muted/30 dark:hover:bg-muted/60"
+                        className="spotlight group flex h-full w-full flex-col gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition-all duration-300 hover:-translate-y-1 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:translate-y-0 active:scale-[0.98] dark:bg-muted/30"
+                        style={{ "--spot-size": "200px" } as CSSProperties}
                       >
                         <span className="flex items-center gap-1">
                           <FormatBadge label={shortcut.from} />
                           <ArrowRight
                             size={12}
-                            className="shrink-0 text-muted-foreground transition group-hover:translate-x-0.5 group-hover:text-primary"
+                            className="shrink-0 text-muted-foreground transition-all duration-300 group-hover:translate-x-1 group-hover:scale-125 group-hover:text-primary"
                           />
                           <FormatBadge label={TARGET_INFO[shortcut.to].ext.toUpperCase()} />
                         </span>
@@ -342,14 +346,14 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
                 </ul>
               </>
             ) : (
-              <ul className="divide-y divide-border rounded-md border border-border">
+              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
                 {files.map((file, index) => {
                   const kind = kinds[index];
                   const ok = !!(kind && target && TARGETS[kind].includes(target));
                   return (
                     <li
                       key={`${file.name}-${index}`}
-                      className="flex items-center gap-3 px-3 py-2.5"
+                      className="flex items-center gap-3 px-3 py-2.5 transition-colors animate-in fade-in-0 slide-in-from-left-2 duration-300 hover:bg-muted/50"
                     >
                       <span
                         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${kind ? "bg-accent text-primary" : "bg-muted text-muted-foreground"}`}
@@ -396,7 +400,7 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
           </section>
 
           {targets.length > 0 && (
-            <section className="rounded-lg border border-border bg-card p-5 shadow-sm sm:p-7">
+            <section className="spotlight rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-7">
               <h3 className="font-bold">Converter para</h3>
               <div
                 className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3"
@@ -414,10 +418,11 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
                       aria-checked={active}
                       onClick={() => setTarget(id)}
                       disabled={busy}
-                      className={`flex items-start gap-3 rounded-lg border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? "border-primary bg-accent/60" : "border-border hover:border-primary/40"}`}
+                      className={`spotlight group flex items-start gap-3 rounded-xl border p-3 text-left transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] ${active ? "border-primary bg-accent/60 shadow-md shadow-primary/10" : "border-border hover:-translate-y-0.5 hover:shadow-md"}`}
+                      style={{ "--spot-size": "240px" } as CSSProperties}
                     >
                       <span
-                        className={`flex h-9 min-w-11 items-center justify-center rounded-md px-1.5 text-[11px] font-extrabold uppercase ${active ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"}`}
+                        className={`flex h-9 min-w-11 items-center justify-center rounded-lg px-1.5 text-[11px] font-extrabold uppercase transition-all duration-300 ${active ? "scale-105 bg-primary text-primary-foreground shadow-md shadow-primary/30" : "bg-muted text-foreground group-hover:scale-105"}`}
                       >
                         {info.ext}
                       </span>
@@ -437,7 +442,7 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
         </div>
 
         <aside className="space-y-4">
-          <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+          <section className="spotlight rounded-2xl border border-border bg-card p-5 shadow-sm">
             {target ? (
               <h3 className="text-sm font-bold">Converter para {TARGET_INFO[target].label}</h3>
             ) : (
@@ -610,7 +615,7 @@ export function ConvertView({ files, onFiles, onOpenInEditor }: Props) {
 
           {result && (
             <section
-              className="rounded-lg border border-border bg-card p-5 shadow-sm"
+              className="spotlight rounded-2xl border border-border bg-card p-5 shadow-sm"
               role="status"
             >
               {result.outputs.length > 0 && (
@@ -729,10 +734,11 @@ function Segmented<T extends string>({
     <fieldset className="mt-5">
       <legend className="text-xs font-semibold text-muted-foreground">{label}</legend>
       <div
-        className="mt-2 grid gap-1 rounded-md bg-muted p-1"
+        className="relative mt-2 grid gap-1 rounded-lg bg-muted p-1"
         style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
         role="radiogroup"
       >
+        <SlidingPill index={options.findIndex((o) => o.id === value)} count={options.length} />
         {options.map((option) => (
           <button
             key={option.id}
@@ -740,7 +746,7 @@ function Segmented<T extends string>({
             role="radio"
             aria-checked={value === option.id}
             onClick={() => onChange(option.id)}
-            className={`rounded px-2 py-1.5 text-xs font-semibold transition ${value === option.id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+            className={`relative rounded-md px-2 py-1.5 text-xs font-semibold transition-colors duration-300 ${value === option.id ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
           >
             {option.label}
           </button>

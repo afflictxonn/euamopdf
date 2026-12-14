@@ -170,6 +170,194 @@
   animation: welcome-in 500ms ease-out both;
 }
 
+@keyframes wiggle {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  25% {
+    transform: rotate(-12deg);
+  }
+  75% {
+    transform: rotate(12deg);
+  }
+}
+
+@utility animate-wiggle {
+  animation: wiggle 400ms ease-in-out;
+}
+
+/* ---------------------------------------------------------------------------
+ * Efeitos de interface
+ * ------------------------------------------------------------------------- */
+
+/*
+ * Cursor Spotlight: um brilho que segue o ponteiro dentro do cartão e acende a
+ * borda perto dele. As variáveis --mx/--my são atualizadas pelo <CursorFx />.
+ */
+.spotlight {
+  position: relative;
+  isolation: isolate;
+}
+
+.spotlight::before,
+.spotlight::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.spotlight::before {
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(
+    var(--spot-size, 380px) circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in oklch, var(--primary) 6%, transparent),
+    transparent 70%
+  );
+}
+
+.spotlight::after {
+  inset: -1px;
+  z-index: 1;
+  padding: 1px;
+  background: radial-gradient(
+    calc(var(--spot-size, 380px) * 0.6) circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in oklch, var(--primary) 45%, transparent),
+    transparent 70%
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.spotlight:hover::before,
+.spotlight:hover::after,
+.spotlight:focus-within::before {
+  opacity: 1;
+}
+
+/* Brilho suave que acompanha o cursor pelo fundo do site. */
+.cursor-glow {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    500px circle at var(--cx, -1000px) var(--cy, -1000px),
+    color-mix(in oklch, var(--primary) 4%, transparent),
+    transparent 65%
+  );
+  transition: opacity 400ms ease;
+}
+
+@media (pointer: coarse) {
+  .cursor-glow {
+    display: none;
+  }
+}
+
+/* Grade pontilhada de fundo (heróis e áreas vazias). */
+.dot-grid {
+  background-image: radial-gradient(
+    color-mix(in oklch, var(--foreground) 14%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 18px 18px;
+}
+
+/* Brilho que atravessa os botões principais. */
+.shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 30%,
+    rgb(255 255 255 / 0.35) 50%,
+    transparent 70%
+  );
+  transform: translateX(-120%);
+}
+
+.shine:hover::after {
+  transition: transform 700ms ease;
+  transform: translateX(120%);
+}
+
+/* Aparece ao entrar na tela (<Reveal />). */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 600ms ease,
+    transform 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.reveal[data-visible] {
+  opacity: 1;
+  transform: none;
+}
+
+/* Borda tracejada que "anda" na área de soltar arquivos. */
+@keyframes dash-march {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@utility animate-dash {
+  animation: dash-march 900ms linear infinite;
+}
+
+@keyframes float-y {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@utility animate-float {
+  animation: float-y 5s ease-in-out infinite;
+}
+
+@keyframes ping-soft {
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  80%,
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+@utility animate-ping-soft {
+  animation: ping-soft 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

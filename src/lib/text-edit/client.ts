@@ -2,6 +2,7 @@
 // primeira vez que a edição de texto é usada.
 import { getSourceBytes } from "@/lib/pdf";
 import type { WorkerRequest, WorkerResponse } from "./mupdf.worker";
+import type { Markup, Point, Quad } from "@/lib/markup/types";
 import type { PageText, Rect } from "./types";
 
 export class TextEditError extends Error {
@@ -73,6 +74,16 @@ function send<T>(req: Request): Promise<T> {
 
 export function extractText(docId: string, index: number) {
   return send<PageText>({ op: "extract", docId, index });
+}
+
+/** Áreas do texto entre os pontos a e b (como uma seleção com o mouse). */
+export function selectText(docId: string, index: number, a: Point, b: Point) {
+  return send<Quad[]>({ op: "select", docId, index, a, b });
+}
+
+/** PDF de uma página: a página `index` com as marcações como anotações. */
+export function annotatePage(docId: string, index: number, markups: Markup[]) {
+  return send<Uint8Array>({ op: "annotate", docId, index, markups });
 }
 
 /** PDF de uma página: a página `index` sem o texto das áreas dadas. */

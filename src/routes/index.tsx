@@ -1,23 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import {
-  ArrowLeftRight,
-  FilePenLine,
-  FilePlus2,
-  HelpCircle,
-  Home,
-  LockKeyhole,
-  Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  ShieldCheck,
-  Upload,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { APP_NAME, BrandName, LogoMark } from "@/components/brand";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { InstallButton } from "@/components/install-button";
-import { AnnotateDialog } from "@/components/app/annotate-dialog";
+import { Upload } from "lucide-react";
+import { APP_NAME } from "@/components/brand";
+import { CursorFx } from "@/components/fx";
+import { Sidebar, TopBar, type View } from "@/components/shell";
 import { ConvertView } from "@/components/app/convert-view";
 import { EditorView } from "@/components/app/editor-view";
 import { HelpDialog } from "@/components/app/help-dialog";
@@ -46,8 +32,6 @@ type LaunchQueue = {
 };
 
 const DEFAULT_OUTPUT_NAME = "documento-editado";
-
-type View = "home" | "editor" | "convert" | "security";
 
 const VIEW_TITLES: Record<View, { crumb: string; title: string }> = {
   home: { crumb: "início", title: "Visão geral" },
@@ -96,7 +80,6 @@ function Index() {
   const [lastExport, setLastExport] = useState<{ fileName: string; size: number }>();
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<PdfPage>();
-  const [annotating, setAnnotating] = useState<PdfPage>();
   const [dropping, setDropping] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [convertQueue, setConvertQueue] = useState<File[]>([]);
@@ -117,7 +100,7 @@ function Index() {
   // Ctrl+Z / Ctrl+Y (ou Ctrl+Shift+Z) no editor, fora de campos de texto e diálogos.
   const { undo, redo } = history;
   useEffect(() => {
-    if (view !== "editor" || preview || annotating || helpOpen) return;
+    if (view !== "editor" || preview || helpOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const target = e.target as HTMLElement | null;
@@ -133,7 +116,7 @@ function Index() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, preview, annotating, helpOpen, undo, redo]);
+  }, [view, preview, helpOpen, undo, redo]);
   const dragDepth = useRef(0);
   const busy = useRef(false);
 
@@ -289,136 +272,33 @@ function Index() {
 
   return (
     <main className="min-h-screen bg-background text-foreground" {...dropHandlers}>
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 border-r border-sidebar-border bg-sidebar transition-[width,transform] duration-300 ${sidebarOpen ? "w-[264px]" : "w-[82px]"} ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
-      >
-        <div
-          className={`flex h-[76px] items-center border-b border-sidebar-border ${sidebarOpen ? "justify-between px-5" : "justify-center px-3"}`}
-        >
-          {sidebarOpen && (
-            <div className="flex items-center gap-2.5">
-              <LogoMark className="h-9 w-9" />
-              <BrandName className="text-xl" />
-            </div>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setSidebarOpen((open) => !open)}
-            aria-label={sidebarOpen ? "Ocultar barra lateral" : "Mostrar barra lateral"}
-            title={sidebarOpen ? "Ocultar barra lateral" : "Mostrar barra lateral"}
-          >
-            {sidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
-          </Button>
-        </div>
-
-        <div className="px-4 pt-5">
-          {sidebarOpen && (
-            <p className="px-2 pt-2 text-[10px] font-bold uppercase text-muted-foreground">
-              Módulos
-            </p>
-          )}
-          <nav className="mt-2 space-y-1">
-            <NavButton
-              active={view === "home"}
-              compact={!sidebarOpen}
-              icon={<Home />}
-              label="Início"
-              onClick={() => chooseView("home")}
-            />
-            <NavButton
-              active={view === "editor"}
-              compact={!sidebarOpen}
-              icon={<FilePenLine />}
-              label="Editar PDF"
-              onClick={() => chooseView("editor")}
-            />
-            <NavButton
-              active={view === "convert"}
-              compact={!sidebarOpen}
-              icon={<ArrowLeftRight />}
-              label="Converter"
-              onClick={() => chooseView("convert")}
-            />
-            <NavButton
-              active={view === "security"}
-              compact={!sidebarOpen}
-              icon={<ShieldCheck />}
-              label="Segurança"
-              onClick={() => chooseView("security")}
-            />
-            <NavButton
-              compact={!sidebarOpen}
-              icon={<FilePlus2 />}
-              label="Novo documento"
-              onClick={openPicker}
-            />
-          </nav>
-        </div>
-
-        <div
-          className={`absolute bottom-5 border-t border-sidebar-border pt-4 ${sidebarOpen ? "left-5 right-5" : "left-4 right-4 flex justify-center"}`}
-        >
-          <div
-            className="flex items-center gap-3"
-            title={sidebarOpen ? undefined : "Seus arquivos ficam no seu dispositivo"}
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-primary">
-              <LockKeyhole size={16} />
-            </span>
-            {sidebarOpen && (
-              <span className="text-xs font-semibold">
-                100% no navegador
-                <span className="mt-0.5 block text-[10px] font-normal text-muted-foreground">
-                  Seus arquivos não saem do seu dispositivo
-                </span>
-              </span>
-            )}
-          </div>
-        </div>
-      </aside>
+      <CursorFx />
+      <Sidebar
+        view={view}
+        open={sidebarOpen}
+        mobileOpen={mobileOpen}
+        onToggle={() => setSidebarOpen((open) => !open)}
+        onChoose={chooseView}
+        onNew={openPicker}
+      />
 
       {mobileOpen && (
         <button
-          className="fixed inset-0 z-30 bg-black/40 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm animate-in fade-in-0 lg:hidden"
           aria-label="Fechar menu"
           onClick={() => setMobileOpen(false)}
         />
       )}
 
       <section
-        className={`transition-[margin] duration-300 ${sidebarOpen ? "lg:ml-[264px]" : "lg:ml-[82px]"}`}
+        className={`relative z-[1] transition-[margin] duration-300 ${sidebarOpen ? "lg:ml-[264px]" : "lg:ml-[82px]"}`}
       >
-        <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur">
-          <div className="flex h-[76px] items-center justify-between px-5 sm:px-8 lg:px-10">
-            <div className="flex items-center gap-3">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="lg:hidden"
-                onClick={() => setMobileOpen(true)}
-                aria-label="Abrir menu"
-              >
-                <Menu />
-              </Button>
-              <div>
-                <p className="text-[10px] font-bold uppercase text-primary">
-                  {APP_NAME} / {VIEW_TITLES[view].crumb}
-                </p>
-                <h1 className="mt-1 text-lg font-extrabold sm:text-xl">
-                  {VIEW_TITLES[view].title}
-                </h1>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <InstallButton />
-              <ThemeToggle />
-              <Button variant="outline" size="sm" onClick={() => setHelpOpen(true)}>
-                <HelpCircle /> <span className="hidden sm:inline">Ajuda</span>
-              </Button>
-            </div>
-          </div>
-        </header>
+        <TopBar
+          crumb={VIEW_TITLES[view].crumb}
+          title={VIEW_TITLES[view].title}
+          onMenu={() => setMobileOpen(true)}
+          onHelp={() => setHelpOpen(true)}
+        />
 
         {view === "home" ? (
           <HomeView
@@ -480,7 +360,6 @@ function Index() {
             }
             onRemove={(id) => setPages((items) => items.filter((page) => page.id !== id))}
             onDuplicate={duplicatePage}
-            onAnnotate={setAnnotating}
             onPreview={setPreview}
             onExport={exportPdf}
             onMove={movePage}
@@ -510,10 +389,13 @@ function Index() {
         aria-hidden="true"
       />
       {dropping && (
-        <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center bg-primary/10 p-6 backdrop-blur-[2px]">
-          <div className="flex flex-col items-center rounded-xl border-2 border-dashed border-primary bg-card px-10 py-8 text-center shadow-xl">
-            <Upload className="text-primary" size={36} />
-            <strong className="mt-3 text-lg">
+        <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center bg-primary/10 p-6 backdrop-blur-sm animate-in fade-in-0 duration-200">
+          <div className="flex flex-col items-center rounded-2xl border-2 border-dashed border-primary bg-card px-12 py-10 text-center shadow-2xl animate-in zoom-in-90 duration-300">
+            <span className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg shadow-primary/30">
+              <span className="absolute inset-0 rounded-2xl bg-primary animate-ping-soft" />
+              <Upload className="relative animate-bounce" size={30} />
+            </span>
+            <strong className="mt-5 text-lg">
               {view === "convert" ? "Solte para converter" : "Solte para adicionar"}
             </strong>
             <span className="mt-1 text-sm text-muted-foreground">
@@ -526,42 +408,6 @@ function Index() {
       )}
       <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
       {preview && <PreviewDialog page={preview} onClose={() => setPreview(undefined)} />}
-      {annotating && (
-        <AnnotateDialog
-          page={annotating}
-          onClose={() => setAnnotating(undefined)}
-          onSave={(overlay) => {
-            setPages((items) => items.map((p) => (p.id === annotating.id ? { ...p, overlay } : p)));
-            setAnnotating(undefined);
-          }}
-        />
-      )}
     </main>
-  );
-}
-
-function NavButton({
-  active = false,
-  compact,
-  icon,
-  label,
-  onClick,
-}: {
-  active?: boolean;
-  compact: boolean;
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      variant={active ? "secondary" : "ghost"}
-      className={`w-full ${compact ? "justify-center px-0" : "justify-start"}`}
-      onClick={onClick}
-      title={compact ? label : undefined}
-    >
-      {icon}
-      {!compact && <span>{label}</span>}
-    </Button>
   );
 }

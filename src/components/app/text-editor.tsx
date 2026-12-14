@@ -1,27 +1,22 @@
 // Aba "Editar texto": visualizador com miniaturas, páginas grandes e caixas
 // de texto editáveis. As alterações ficam pendentes até "Salvar alterações",
 // que regrava só as páginas mudadas (um passo no desfazer).
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlignCenter,
   AlignJustify,
   AlignLeft,
   AlignRight,
   Bold,
-  ChevronLeft,
-  ChevronRight,
   Italic,
   Loader2,
-  Maximize2,
-  Minus,
-  Plus,
   TextCursorInput,
   Underline,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { addSource, imagePageToPdf, loadImage, type PdfPage } from "@/lib/pdf";
-import { pageImageProps } from "@/components/app/page-image";
 import { TextPage, type Draft, type PageStatus } from "@/components/app/text-page";
+import { ViewerShell } from "@/components/app/viewer/viewer-shell";
 import { useCaretAt } from "@/lib/text-edit/use-caret-at";
 import { extractText, TextEditError } from "@/lib/text-edit/client";
 import { baselineOffset, FAMILY_LABELS } from "@/lib/text-edit/layout";
@@ -45,9 +40,6 @@ import {
   type TextStyle,
 } from "@/lib/text-edit/types";
 
-const PT_TO_PX = 96 / 72;
-const ZOOM_MIN = 0.25;
-const ZOOM_MAX = 4;
 const SIZES = [6, 7, 8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
 
 type Loaded = {
@@ -91,16 +83,16 @@ export type TextEditorHandle = {
 type Props = {
   pages: PdfPage[];
   onApply: (updated: Map<string, PdfPage>) => void;
+  /** Página mostrada ao abrir. */
+  startPageId?: string | undefined;
   handleRef: { current: TextEditorHandle | null };
 };
 
-export function TextEditor({ pages, onApply, handleRef }: Props) {
+export function TextEditor({ pages, onApply, handleRef, startPageId }: Props) {
   const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
   const [drafts, setDrafts] = useState<Record<string, Record<string, Draft>>>({});
   const [active, setActive] = useState<{ pageId: string; draftId: string } | null>(null);
   const [adding, setAdding] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [current, setCurrent] = useState(0);
   const [saving, setSaving] = useState("");
   const [error, setError] = useState("");
   const [selStyle, setSelStyle] = useState<TextStyle | null>(null);
@@ -108,13 +100,11 @@ export function TextEditor({ pages, onApply, handleRef }: Props) {
   const lastStyleRef = useRef(lastStyle);
   lastStyleRef.current = lastStyle;
   const [caret, setCaret] = useState<{ key: string; x: number; y: number } | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const editables = useRef(new Map<string, HTMLDivElement>());
   const savedRange = useRef<Range | null>(null);
   const newCount = useRef(0);
   const loadedRef = useRef(loaded);
   loadedRef.current = loaded;
-  const scale = zoom * PT_TO_PX;
 
   const dirtyCount = useMemo(
     () =>
@@ -181,53 +171,6 @@ export function TextEditor({ pages, onApply, handleRef }: Props) {
       return changed ? next : all;
     });
   }, [pages, loaded]);
-
-  // --- Zoom ------------------------------------------------------------------
-  const fitWidth = useCallback(() => {
-    const box = scrollRef.current;
-    if (!box || !pages.length) return;
-    const widest = Math.max(...pages.map((p) => (p.rotation % 180 ? p.height : p.width)));
-    setZoom(Math.min(1.5, Math.max(ZOOM_MIN, (box.clientWidth - 64) / (widest * PT_TO_PX))));
-  }, [pages]);
-  const fitted = useRef(false);
-  useLayoutEffect(() => {
-    if (fitted.current || !pages.length) return;
-    fitted.current = true;
-    fitWidth();
-  }, [fitWidth, pages.length]);
-
-  useEffect(() => {
-    const box = scrollRef.current;
-    if (!box) return;
-    const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      setZoom((z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z * Math.exp(-e.deltaY * 0.0015))));
-    };
-    box.addEventListener("wheel", onWheel, { passive: false });
-    return () => box.removeEventListener("wheel", onWheel);
-  }, []);
-
-  // Página atual: a que ocupa o meio da área visível.
-  const onScroll = () => {
-    const box = scrollRef.current;
-    if (!box) return;
-    const mid = box.getBoundingClientRect().top + box.clientHeight / 3;
-    const els = box.querySelectorAll<HTMLElement>("[data-page-number]");
-    let index = 0;
-    els.forEach((el, i) => {
-      if (el.getBoundingClientRect().top <= mid) index = i;
-    });
-    setCurrent(index);
-  };
-
-  const goTo = (index: number) => {
-    const box = scrollRef.current;
-    const el = box?.querySelectorAll<HTMLElement>("[data-page-number]")[index];
-    if (!box || !el) return;
-    box.scrollTo({ top: el.offsetTop - 24, behavior: "smooth" });
-    setCurrent(index);
-  };
 
   // --- Caixas de texto -------------------------------------------------------
   const registerEditable = useCallback((key: string, el: HTMLDivElement | null) => {
@@ -483,142 +426,144 @@ export function TextEditor({ pages, onApply, handleRef }: Props) {
   const sizeOptions =
     style && !SIZES.includes(style.size) ? [...SIZES, style.size].sort((a, b) => a - b) : SIZES;
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* Barra de ferramentas */}
-      <div
-        data-text-toolbar
-        className="flex flex-wrap items-center gap-1.5 border-b border-border bg-card px-3 py-2"
+  const toolbar = (
+    <div
+      data-text-toolbar
+      className="flex flex-wrap items-center gap-1.5 border-b border-border bg-card px-3 py-2"
+    >
+      <Button
+        size="sm"
+        variant={adding ? "default" : "ghost"}
+        onMouseDown={keep}
+        onClick={() => setAdding((v) => !v)}
+        title="Clique e depois clique na página onde o texto deve entrar"
+        disabled={!!saving}
       >
+        <TextCursorInput /> Adicionar parágrafo
+      </Button>
+      <span className="mx-1 h-6 w-px bg-border" />
+      <select
+        aria-label="Fonte"
+        className="h-8 w-44 rounded-md border border-input bg-background px-2 text-xs disabled:opacity-50"
+        disabled={disabled}
+        value={style?.family ?? ""}
+        onChange={(e) => run({ kind: "family", value: e.target.value as FontFamily })}
+        title={
+          activeDraft?.origin?.fontName
+            ? `Fonte original: ${activeDraft.origin.fontName}`
+            : undefined
+        }
+      >
+        {!style && <option value="">Fonte</option>}
+        {(Object.keys(FAMILY_LABELS) as FontFamily[]).map((f) => (
+          <option key={f} value={f}>
+            {FAMILY_LABELS[f]}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Tamanho da fonte"
+        className="h-8 w-[72px] rounded-md border border-input bg-background px-2 text-xs disabled:opacity-50"
+        disabled={disabled}
+        value={style?.size ?? ""}
+        onChange={(e) => run({ kind: "size", value: Number(e.target.value) })}
+      >
+        {!style && <option value="">Tam.</option>}
+        {sizeOptions.map((s) => (
+          <option key={s} value={s}>
+            {String(s).replace(".", ",")}
+          </option>
+        ))}
+      </select>
+      <span className="mx-1 h-6 w-px bg-border" />
+      {(
+        [
+          ["bold", Bold, "Negrito (Ctrl+B)", style?.bold],
+          ["italic", Italic, "Itálico (Ctrl+I)", style?.italic],
+          ["underline", Underline, "Sublinhado (Ctrl+U)", style?.underline],
+        ] as const
+      ).map(([kind, Icon, label, on]) => (
         <Button
-          size="sm"
-          variant={adding ? "default" : "ghost"}
+          key={kind}
+          size="icon"
+          variant={on ? "secondary" : "ghost"}
+          className="h-8 w-8"
+          title={label}
+          aria-label={label}
+          aria-pressed={!!on}
+          disabled={disabled}
           onMouseDown={keep}
-          onClick={() => setAdding((v) => !v)}
-          title="Clique e depois clique na página onde o texto deve entrar"
-          disabled={!!saving}
+          onClick={() => run({ kind })}
         >
-          <TextCursorInput /> Adicionar parágrafo
+          <Icon />
         </Button>
-        <span className="mx-1 h-6 w-px bg-border" />
-        <select
-          aria-label="Fonte"
-          className="h-8 w-44 rounded-md border border-input bg-background px-2 text-xs disabled:opacity-50"
+      ))}
+      <label
+        title="Cor do texto"
+        className={`relative flex h-8 w-8 items-center justify-center rounded-md hover:bg-accent ${disabled ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
+      >
+        <span className="text-sm font-bold" style={{ color: style?.color ?? "currentColor" }}>
+          A
+        </span>
+        <span
+          className="absolute bottom-1 left-2 right-2 h-1 rounded-full"
+          style={{ background: style?.color ?? "currentColor" }}
+        />
+        <input
+          type="color"
+          aria-label="Cor do texto"
+          className="absolute inset-0 cursor-pointer opacity-0"
           disabled={disabled}
-          value={style?.family ?? ""}
-          onChange={(e) => run({ kind: "family", value: e.target.value as FontFamily })}
-          title={
-            activeDraft?.origin?.fontName
-              ? `Fonte original: ${activeDraft.origin.fontName}`
-              : undefined
-          }
-        >
-          {!style && <option value="">Fonte</option>}
-          {(Object.keys(FAMILY_LABELS) as FontFamily[]).map((f) => (
-            <option key={f} value={f}>
-              {FAMILY_LABELS[f]}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Tamanho da fonte"
-          className="h-8 w-[72px] rounded-md border border-input bg-background px-2 text-xs disabled:opacity-50"
+          value={style?.color ?? "#000000"}
+          onChange={(e) => run({ kind: "color", value: e.target.value })}
+        />
+      </label>
+      <span className="mx-1 h-6 w-px bg-border" />
+      {(
+        [
+          ["left", AlignLeft, "Alinhar à esquerda"],
+          ["center", AlignCenter, "Centralizar"],
+          ["right", AlignRight, "Alinhar à direita"],
+          ["justify", AlignJustify, "Justificar"],
+        ] as const
+      ).map(([align, Icon, label]) => (
+        <Button
+          key={align}
+          size="icon"
+          variant={activeDraft?.align === align ? "secondary" : "ghost"}
+          className="h-8 w-8"
+          title={label}
+          aria-label={label}
+          aria-pressed={activeDraft?.align === align}
           disabled={disabled}
-          value={style?.size ?? ""}
-          onChange={(e) => run({ kind: "size", value: Number(e.target.value) })}
+          onMouseDown={keep}
+          onClick={() => setAlign(align)}
         >
-          {!style && <option value="">Tam.</option>}
-          {sizeOptions.map((s) => (
-            <option key={s} value={s}>
-              {String(s).replace(".", ",")}
-            </option>
-          ))}
-        </select>
-        <span className="mx-1 h-6 w-px bg-border" />
-        {(
-          [
-            ["bold", Bold, "Negrito (Ctrl+B)", style?.bold],
-            ["italic", Italic, "Itálico (Ctrl+I)", style?.italic],
-            ["underline", Underline, "Sublinhado (Ctrl+U)", style?.underline],
-          ] as const
-        ).map(([kind, Icon, label, on]) => (
-          <Button
-            key={kind}
-            size="icon"
-            variant={on ? "secondary" : "ghost"}
-            className="h-8 w-8"
-            title={label}
-            aria-label={label}
-            aria-pressed={!!on}
-            disabled={disabled}
-            onMouseDown={keep}
-            onClick={() => run({ kind })}
-          >
-            <Icon />
-          </Button>
-        ))}
-        <label
-          title="Cor do texto"
-          className={`relative flex h-8 w-8 items-center justify-center rounded-md hover:bg-accent ${disabled ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
-        >
-          <span className="text-sm font-bold" style={{ color: style?.color ?? "currentColor" }}>
-            A
+          <Icon />
+        </Button>
+      ))}
+      <div className="ml-auto flex items-center gap-2">
+        {saving ? (
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+            <Loader2 size={14} className="animate-spin" /> {saving}
           </span>
-          <span
-            className="absolute bottom-1 left-2 right-2 h-1 rounded-full"
-            style={{ background: style?.color ?? "currentColor" }}
-          />
-          <input
-            type="color"
-            aria-label="Cor do texto"
-            className="absolute inset-0 cursor-pointer opacity-0"
-            disabled={disabled}
-            value={style?.color ?? "#000000"}
-            onChange={(e) => run({ kind: "color", value: e.target.value })}
-          />
-        </label>
-        <span className="mx-1 h-6 w-px bg-border" />
-        {(
-          [
-            ["left", AlignLeft, "Alinhar à esquerda"],
-            ["center", AlignCenter, "Centralizar"],
-            ["right", AlignRight, "Alinhar à direita"],
-            ["justify", AlignJustify, "Justificar"],
-          ] as const
-        ).map(([align, Icon, label]) => (
-          <Button
-            key={align}
-            size="icon"
-            variant={activeDraft?.align === align ? "secondary" : "ghost"}
-            className="h-8 w-8"
-            title={label}
-            aria-label={label}
-            aria-pressed={activeDraft?.align === align}
-            disabled={disabled}
-            onMouseDown={keep}
-            onClick={() => setAlign(align)}
-          >
-            <Icon />
-          </Button>
-        ))}
-        <div className="ml-auto flex items-center gap-2">
-          {saving ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-              <Loader2 size={14} className="animate-spin" /> {saving}
-            </span>
-          ) : dirtyCount > 0 ? (
-            <span className="text-xs text-muted-foreground">
-              {dirtyCount} {dirtyCount === 1 ? "alteração" : "alterações"}
-            </span>
-          ) : null}
-          <Button size="sm" variant="ghost" onClick={discard} disabled={!dirtyCount || !!saving}>
-            Descartar
-          </Button>
-          <Button size="sm" onClick={() => void save()} disabled={!dirtyCount || !!saving}>
-            Salvar alterações
-          </Button>
-        </div>
+        ) : dirtyCount > 0 ? (
+          <span className="text-xs text-muted-foreground">
+            {dirtyCount} {dirtyCount === 1 ? "alteração" : "alterações"}
+          </span>
+        ) : null}
+        <Button size="sm" variant="ghost" onClick={discard} disabled={!dirtyCount || !!saving}>
+          Descartar
+        </Button>
+        <Button size="sm" onClick={() => void save()} disabled={!dirtyCount || !!saving}>
+          Salvar alterações
+        </Button>
       </div>
+    </div>
+  );
+
+  const banner = (
+    <>
       {error && (
         <div
           role="alert"
@@ -632,137 +577,42 @@ export function TextEditor({ pages, onApply, handleRef }: Props) {
           Clique na página onde o novo texto deve começar · Esc cancela
         </div>
       )}
+    </>
+  );
 
-      <div className="flex min-h-0 flex-1">
-        {/* Miniaturas */}
-        <nav
-          aria-label="Páginas"
-          className="hidden w-36 shrink-0 space-y-3 overflow-y-auto border-r border-border bg-card p-3 md:block"
-        >
-          {pages.map((page, index) => (
-            <button
-              key={page.id}
-              type="button"
-              onClick={() => goTo(index)}
-              className={`block w-full rounded-md p-1.5 text-center transition ${index === current ? "bg-primary/10 ring-2 ring-primary" : "hover:bg-accent"}`}
-              aria-current={index === current ? "page" : undefined}
-            >
-              <span className="flex aspect-[3/4] items-center justify-center overflow-hidden rounded bg-muted">
-                <img
-                  {...pageImageProps(page, {
-                    transform: `rotate(${page.rotation}deg)${page.rotation % 180 ? " scale(0.75)" : ""}`,
-                  })}
-                  alt=""
-                  className="max-h-full max-w-full object-contain shadow-sm"
-                />
-              </span>
-              <span className="mt-1 block text-[11px] font-semibold text-muted-foreground">
-                {index + 1}
-                {Object.values(drafts[page.id] ?? {}).some((d) => d.dirty) && (
-                  <span className="ml-1 text-primary" title="Alterações não salvas">
-                    ●
-                  </span>
-                )}
-              </span>
-            </button>
-          ))}
-        </nav>
+  const dirtyPages = new Set(
+    Object.entries(drafts)
+      .filter(([, list]) => Object.values(list).some((d) => d.dirty))
+      .map(([id]) => id),
+  );
 
-        {/* Páginas */}
-        <div className="relative min-w-0 flex-1">
-          <div
-            ref={scrollRef}
-            onScroll={onScroll}
-            className="h-full overflow-auto bg-muted/60 dark:bg-background"
-          >
-            <div className="flex min-w-fit flex-col items-center gap-10 px-8 pb-28 pt-8">
-              {pages.map((page, index) => (
-                <TextPage
-                  key={page.id}
-                  page={page}
-                  number={index + 1}
-                  scale={scale}
-                  state={loaded[page.id]?.state}
-                  drafts={drafts[page.id]}
-                  activeId={active?.pageId === page.id ? active.draftId : undefined}
-                  adding={adding}
-                  registerEditable={registerEditable}
-                  onActivateBlock={onActivateBlock}
-                  onAddAt={onAddAt}
-                  onFocusDraft={onFocusDraft}
-                  onBlurDraft={onBlurDraft}
-                  onInputDraft={onInputDraft}
-                  onChangeDraft={patchDraft}
-                  onDeleteDraft={onDeleteDraft}
-                />
-              ))}
-            </div>
-          </div>
-
-          {/* Zoom e navegação */}
-          <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-card/95 px-2 py-1 shadow-lg backdrop-blur">
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8 rounded-full"
-              title="Diminuir zoom"
-              aria-label="Diminuir zoom"
-              onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z / 1.2))}
-            >
-              <Minus />
-            </Button>
-            <span className="w-12 text-center text-xs font-semibold tabular-nums">
-              {Math.round(zoom * 100)}%
-            </span>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8 rounded-full"
-              title="Aumentar zoom"
-              aria-label="Aumentar zoom"
-              onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z * 1.2))}
-            >
-              <Plus />
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8 rounded-full"
-              title="Ajustar à largura"
-              aria-label="Ajustar à largura"
-              onClick={fitWidth}
-            >
-              <Maximize2 />
-            </Button>
-            <span className="mx-1 h-5 w-px bg-border" />
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8 rounded-full"
-              title="Página anterior"
-              aria-label="Página anterior"
-              disabled={current === 0}
-              onClick={() => goTo(current - 1)}
-            >
-              <ChevronLeft />
-            </Button>
-            <span className="text-xs font-semibold tabular-nums">
-              {current + 1} / {pages.length}
-            </span>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8 rounded-full"
-              title="Próxima página"
-              aria-label="Próxima página"
-              disabled={current >= pages.length - 1}
-              onClick={() => goTo(current + 1)}
-            >
-              <ChevronRight />
-            </Button>
-          </div>
-        </div>
-      </div>
-    </div>
+  return (
+    <ViewerShell
+      pages={pages}
+      toolbar={toolbar}
+      banner={banner}
+      dirtyPages={dirtyPages}
+      startPageId={startPageId}
+      renderPage={(page, index, scale) => (
+        <TextPage
+          key={page.id}
+          page={page}
+          number={index + 1}
+          scale={scale}
+          state={loaded[page.id]?.state}
+          drafts={drafts[page.id]}
+          activeId={active?.pageId === page.id ? active.draftId : undefined}
+          adding={adding}
+          registerEditable={registerEditable}
+          onActivateBlock={onActivateBlock}
+          onAddAt={onAddAt}
+          onFocusDraft={onFocusDraft}
+          onBlurDraft={onBlurDraft}
+          onInputDraft={onInputDraft}
+          onChangeDraft={patchDraft}
+          onDeleteDraft={onDeleteDraft}
+        />
+      )}
+    />
   );
 }

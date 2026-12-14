@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowDownUp,
   Check,
-  Copy,
   FilePenLine,
   FilePlus2,
   FileText,
   GripHorizontal,
+  Highlighter,
   LayoutGrid,
   Loader2,
   LockKeyhole,
@@ -19,7 +19,6 @@ import {
   Trash2,
   Type,
   Undo2,
-  Upload,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -52,6 +51,9 @@ import { pageImageProps } from "@/components/app/page-image";
 import { parsePageRange } from "@/lib/page-range";
 import { usePageDrag } from "@/components/app/use-page-drag";
 import { TextEditor, type TextEditorHandle } from "@/components/app/text-editor";
+import { MarkupEditor, type MarkupEditorHandle } from "@/components/app/markup-editor";
+import { Dropzone, PageHeader, SlidingPill } from "@/components/fx";
+import { PageActions } from "@/components/app/page-actions";
 
 type EditorProps = {
   pages: PdfPage[];
@@ -73,7 +75,6 @@ type EditorProps = {
   onRotate: (id: string, delta: number) => void;
   onRemove: (id: string) => void;
   onDuplicate: (id: string) => void;
-  onAnnotate: (page: PdfPage) => void;
   onPreview: (page: PdfPage) => void;
   onExport: () => void;
   onMove: (id: string, to: number) => void;
@@ -88,6 +89,8 @@ type EditorProps = {
   /** Troca páginas pela versão com o texto editado (um passo no desfazer). */
   onReplacePages: (updated: Map<string, PdfPage>) => void;
 };
+
+type Mode = "organize" | "text" | "markup";
 
 export function EditorView({
   pages,
@@ -108,7 +111,6 @@ export function EditorView({
   onRotate,
   onRemove,
   onDuplicate,
-  onAnnotate,
   onPreview,
   onExport,
   onMove,
@@ -122,9 +124,13 @@ export function EditorView({
   onRedo,
   onReplacePages,
 }: EditorProps) {
-  const [mode, setMode] = useState<"organize" | "text">("organize");
+  const [mode, setMode] = useState<Mode>("organize");
   const textHandle = useRef<TextEditorHandle | null>(null);
-  const showText = mode === "text" && pages.length > 0;
+  const markupHandle = useRef<MarkupEditorHandle | null>(null);
+  // Página em que o visualizador abre (vinda do menu de edição da página).
+  const [startPage, setStartPage] = useState<string>();
+  const shown: Mode = pages.length > 0 ? mode : "organize";
+  const showText = shown !== "organize";
   const processing = progress !== "";
   const allSelected = pages.length > 0 && selectedCount === pages.length;
   const splitMode =
@@ -160,10 +166,13 @@ export function EditorView({
     return () => el.removeEventListener("wheel", onWheel);
   }, [hasPages, showText]);
 
-  async function chooseMode(next: "organize" | "text") {
+  async function chooseMode(next: Mode, pageId?: string) {
     if (next === mode) return;
-    // Sair da edição de texto salva o que estiver pendente (dá para desfazer).
+    setStartPage(pageId);
+    // Sair da edição de texto ou das marcações salva o que estiver pendente
+    // (dá para desfazer).
     if (mode === "text") await textHandle.current?.save();
+    if (mode === "markup") await markupHandle.current?.save();
     setMode(next);
   }
 
@@ -177,15 +186,16 @@ export function EditorView({
         [
           ["organize", LayoutGrid, "Organizar"],
           ["text", Type, "Editar texto"],
+          ["markup", Highlighter, "Marcar"],
         ] as const
       ).map(([id, Icon, label]) => (
         <button
           key={id}
           type="button"
           role="tab"
-          aria-selected={(showText ? "text" : "organize") === id}
+          aria-selected={shown === id}
           onClick={() => void chooseMode(id)}
-          className={`relative flex h-full items-center gap-2 px-3 text-sm font-semibold transition ${(showText ? "text" : "organize") === id ? "text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary" : "text-muted-foreground hover:text-foreground"}`}
+          className={`relative flex h-full items-center gap-2 px-3 text-sm font-semibold transition ${shown === id ? "text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary" : "text-muted-foreground hover:text-foreground"}`}
         >
           <Icon size={16} /> {label}
         </button>
@@ -197,7 +207,21 @@ export function EditorView({
     return (
       <div className="flex h-[calc(100dvh-76px)] flex-col">
         {tabs}
-        <TextEditor pages={pages} onApply={onReplacePages} handleRef={textHandle} />
+        {shown === "text" ? (
+          <TextEditor
+            pages={pages}
+            onApply={onReplacePages}
+            handleRef={textHandle}
+            startPageId={startPage}
+          />
+        ) : (
+          <MarkupEditor
+            pages={pages}
+            onApply={onReplacePages}
+            handleRef={markupHandle}
+            startPageId={startPage}
+          />
+        )}
       </div>
     );
   }
@@ -206,17 +230,17 @@ export function EditorView({
     <>
       {tabs}
       <div className="mx-auto max-w-[1180px] px-5 py-10 sm:px-8 lg:px-10">
-        <div className="mb-8">
-          <span className="inline-flex items-center gap-2 text-xs font-bold uppercase text-primary">
-            <FilePenLine size={15} /> Editor
-          </span>
-          <h2 className="mt-3 text-3xl font-extrabold">Organize seu PDF</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Carregue PDFs ou imagens, gire, anote e selecione as páginas da nova versão.
-          </p>
-        </div>
+        <PageHeader
+          icon={<FilePenLine />}
+          eyebrow="Editor"
+          title="Organize seu PDF"
+          description="Carregue PDFs ou imagens, organize as páginas, edite o texto, marque e gere a nova versão."
+        />
         <div className="grid items-start gap-5 lg:grid-cols-[1fr_340px]">
-          <section className="rounded-lg border border-border bg-card p-5 shadow-sm sm:p-7">
+          <section
+            className="spotlight rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-7"
+            style={{ "--spot-size": "600px" } as CSSProperties}
+          >
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-bold">Páginas do documento</h3>
@@ -274,8 +298,8 @@ export function EditorView({
             </div>
             {editing && (
               <p className="mb-4 rounded-md bg-accent p-3 text-xs font-semibold text-accent-foreground">
-                Modo edição: segure o botão “Arrastar” embaixo da página e leve até a nova posição.
-                Também dá para girar, anotar, duplicar e remover.
+                Modo edição: gire, duplique ou remova páginas pelos botões embaixo de cada uma. O
+                lápis abre a página em “Editar texto” ou “Marcar texto”.
               </p>
             )}
             {editing && pages.length > 0 && (
@@ -383,16 +407,11 @@ export function EditorView({
               </div>
             )}
             {!processing && !pages.length && (
-              <button
+              <Dropzone
                 onClick={onAdd}
-                className="flex min-h-56 w-full flex-col items-center justify-center rounded-lg border border-dashed border-input bg-muted/40 px-4 text-center text-muted-foreground transition hover:bg-accent"
-              >
-                <Upload size={32} />
-                <strong className="mt-4 text-sm text-foreground">
-                  Escolha ou arraste arquivos para cá
-                </strong>
-                <span className="mt-1 text-xs">PDF, JPG, PNG ou WebP · vários de uma vez</span>
-              </button>
+                title="Escolha ou arraste arquivos para cá"
+                hint="PDF, JPG, PNG ou WebP · vários de uma vez"
+              />
             )}
             {pages.length > 0 && (
               <div
@@ -442,58 +461,13 @@ export function EditorView({
                           />
                         </button>
                         {editing && (
-                          <div className="mt-2 flex flex-wrap justify-between gap-1">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              title="Girar à esquerda"
-                              aria-label="Girar à esquerda"
-                              onClick={() => onRotate(page.id, -90)}
-                            >
-                              <RotateCcw />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              title="Girar à direita"
-                              aria-label="Girar à direita"
-                              onClick={() => onRotate(page.id, 90)}
-                            >
-                              <RotateCw />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              title="Anotar página"
-                              aria-label="Anotar página"
-                              onClick={() => onAnnotate(page)}
-                            >
-                              <Pencil />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              title="Duplicar página"
-                              aria-label="Duplicar página"
-                              onClick={() => onDuplicate(page.id)}
-                            >
-                              <Copy />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-destructive"
-                              title="Remover página"
-                              aria-label="Remover página"
-                              onClick={() => onRemove(page.id)}
-                            >
-                              <Trash2 />
-                            </Button>
-                          </div>
+                          <PageActions
+                            pageName={`a página ${index + 1}`}
+                            onRotate={(delta) => onRotate(page.id, delta)}
+                            onDuplicate={() => onDuplicate(page.id)}
+                            onRemove={() => onRemove(page.id)}
+                            onOpen={(next) => void chooseMode(next, page.id)}
+                          />
                         )}
                         <button
                           onClick={() => onToggle(page.id)}
@@ -506,7 +480,7 @@ export function EditorView({
                           </span>
                           <span className="truncate">{page.name}</span>
                         </button>
-                        {editing && pages.length > 1 && (
+                        {pages.length > 1 && (
                           <button
                             type="button"
                             {...handleProps(page.id)}
@@ -563,7 +537,7 @@ export function EditorView({
               )}
           </section>
           <aside className="space-y-4">
-            <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+            <section className="spotlight rounded-2xl border border-border bg-card p-5 shadow-sm">
               <div className="flex items-center gap-3">
                 <span className="flex h-10 w-10 items-center justify-center rounded-md bg-accent text-primary">
                   <FileText />
@@ -610,7 +584,7 @@ export function EditorView({
                 </Button>
               )}
             </section>
-            <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+            <section className="spotlight rounded-2xl border border-border bg-card p-5 shadow-sm">
               <h3 className="text-sm font-bold">Nova versão</h3>
               <label
                 htmlFor="output-name"
@@ -618,7 +592,7 @@ export function EditorView({
               >
                 Nome do arquivo
               </label>
-              <div className="mt-2 flex items-center rounded-md border border-input bg-background px-3 focus-within:ring-1 focus-within:ring-ring">
+              <div className="mt-2 flex items-center rounded-lg border border-input bg-background px-3 transition-shadow focus-within:border-primary/50 focus-within:ring-4 focus-within:ring-primary/15">
                 <input
                   id="output-name"
                   value={outputName}
@@ -633,9 +607,13 @@ export function EditorView({
               <fieldset className="mt-5">
                 <legend className="text-xs font-semibold text-muted-foreground">Qualidade</legend>
                 <div
-                  className="mt-2 grid grid-cols-3 gap-1 rounded-md bg-muted p-1"
+                  className="relative mt-2 grid grid-cols-3 gap-1 rounded-lg bg-muted p-1"
                   role="radiogroup"
                 >
+                  <SlidingPill
+                    index={QUALITY_OPTIONS.findIndex((o) => o.id === exportOptions.quality)}
+                    count={QUALITY_OPTIONS.length}
+                  />
                   {QUALITY_OPTIONS.map((option) => (
                     <button
                       key={option.id}
@@ -643,7 +621,7 @@ export function EditorView({
                       role="radio"
                       aria-checked={exportOptions.quality === option.id}
                       onClick={() => onExportOptions({ ...exportOptions, quality: option.id })}
-                      className={`rounded px-2 py-1.5 text-xs font-semibold transition ${exportOptions.quality === option.id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                      className={`relative rounded-md px-2 py-1.5 text-xs font-semibold transition-colors duration-300 ${exportOptions.quality === option.id ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
                     >
                       {option.label}
                     </button>
@@ -709,7 +687,8 @@ export function EditorView({
                 )}
               </div>
               <Button
-                className="w-full"
+                variant="hero"
+                className="shine group h-11 w-full rounded-xl font-bold shadow-primary/25 transition-all hover:-translate-y-0.5 hover:shadow-xl active:translate-y-0"
                 disabled={!selectedCount || processing || exporting !== ""}
                 onClick={onExport}
               >
@@ -719,7 +698,7 @@ export function EditorView({
               {lastExport && !exporting && (
                 <p
                   role="status"
-                  className="mt-3 flex items-center justify-center gap-1.5 text-xs font-semibold text-foreground"
+                  className="mt-3 flex items-center justify-center gap-1.5 rounded-lg bg-primary/5 py-2 text-xs font-semibold text-foreground animate-in fade-in-0 zoom-in-95 duration-300"
                 >
                   <Check size={14} className="text-primary" />
                   <span className="truncate" title={lastExport.fileName}>

@@ -484,6 +484,9 @@ function Index() {
             onPreview={setPreview}
             onExport={exportPdf}
             onMove={movePage}
+            onReplacePages={(updated) =>
+              setPages((items) => items.map((page) => updated.get(page.id) ?? page))
+            }
           />
         ) : view === "convert" ? (
           <ConvertView

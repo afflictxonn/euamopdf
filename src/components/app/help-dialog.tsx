@@ -16,7 +16,8 @@ export function HelpDialog({
 }) {
   const steps = [
     "Clique em “Editar PDF” ou arraste PDFs e imagens para a página.",
-    "Use “Editar” para reordenar, girar, anotar, duplicar ou remover páginas.",
+    "Em “Organizar”, use “Editar” para reordenar, girar, anotar, duplicar ou remover páginas.",
+    "Em “Editar texto”, clique num parágrafo para mudar o texto ou use “Adicionar parágrafo”; depois clique em “Salvar alterações”.",
     "Marque as páginas que devem ir para o novo arquivo.",
     "Dê um nome ao arquivo e clique em “Gerar novo PDF”.",
     "Para trocar o formato (Word ⇄ PDF, PDF → JPG, Excel ⇄ CSV…), use “Converter” no menu.",
@@ -27,6 +28,8 @@ export function HelpDialog({
     ["Rodinha / arrastar", "Zoom e mover na página ampliada"],
     ["Ctrl + Z", "Desfazer (páginas e anotação)"],
     ["Ctrl + Y", "Refazer alterações nas páginas"],
+    ["Ctrl + S", "Salvar alterações no texto"],
+    ["Ctrl + B / I / U", "Negrito, itálico e sublinhado no texto"],
     ["Esc", "Fechar visualização ou anotação"],
   ];
   return (

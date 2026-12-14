@@ -37,6 +37,18 @@ export function clearSources() {
   sources.clear();
 }
 
+/** Bytes do PDF de origem de uma página (undefined para imagens). */
+export function getSourceBytes(docId: string) {
+  return sources.get(docId);
+}
+
+/** Registra um PDF gerado no app (ex.: página com texto editado) como origem. */
+export function addSource(bytes: Uint8Array) {
+  const docId = uid();
+  sources.set(docId, bytes);
+  return docId;
+}
+
 export function isPdf(file: File) {
   return file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 }
@@ -101,6 +113,46 @@ export async function openPdf(bytes: Uint8Array, fileName: string) {
   }
 }
 
+type PdfJsPage = Awaited<ReturnType<Awaited<ReturnType<typeof openPdf>>["pdf"]["getPage"]>>;
+
+/** Renderiza uma página do PDF.js no tamanho usado na tela. */
+async function renderPage(page: PdfJsPage) {
+  const size = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: RENDER_SCALE });
+  const { canvas, ctx } = create2d(Math.floor(viewport.width), Math.floor(viewport.height));
+  await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+  page.cleanup();
+  return {
+    dataUrl: canvas.toDataURL("image/jpeg", JPEG_QUALITY),
+    width: size.width,
+    height: size.height,
+  };
+}
+
+/** Renderiza de novo uma página de um PDF gerado no app. */
+export async function renderPdfPage(bytes: Uint8Array, index: number) {
+  const { pdf, destroy } = await openPdf(bytes, "documento");
+  try {
+    return await renderPage(await pdf.getPage(index + 1));
+  } finally {
+    await destroy();
+  }
+}
+
+/** Transforma uma página de imagem num PDF de uma página (para editar texto nela). */
+export async function imagePageToPdf(page: PdfPage) {
+  const { PDFDocument } = await import("pdf-lib");
+  const out = await PDFDocument.create();
+  const image = await out.embedJpg(page.dataUrl);
+  out.addPage([page.width, page.height]).drawImage(image, {
+    x: 0,
+    y: 0,
+    width: page.width,
+    height: page.height,
+  });
+  return out.save();
+}
+
 export async function pdfFileToPages(file: File, onProgress: (message: string) => void) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const base = file.name.replace(/\.pdf$/i, "");
@@ -111,22 +163,15 @@ export async function pdfFileToPages(file: File, onProgress: (message: string) =
     sources.set(docId, bytes);
     for (let n = 1; n <= pdf.numPages; n += 1) {
       onProgress(`Lendo ${file.name} — página ${n} de ${pdf.numPages}`);
-      const page = await pdf.getPage(n);
-      const size = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: RENDER_SCALE });
-      const { canvas, ctx } = create2d(Math.floor(viewport.width), Math.floor(viewport.height));
-      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+      const rendered = await renderPage(await pdf.getPage(n));
       pages.push({
         id: uid(),
         name: `${base} · p. ${n}`,
-        dataUrl: canvas.toDataURL("image/jpeg", JPEG_QUALITY),
+        ...rendered,
         checked: true,
         rotation: 0,
-        width: size.width,
-        height: size.height,
         source: { docId, index: n - 1 },
       });
-      page.cleanup();
     }
   } finally {
     await destroy();

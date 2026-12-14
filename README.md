@@ -13,6 +13,10 @@ sem enviar nada para servidor nenhum.
 - **Arrastar e soltar** — solte arquivos em qualquer ponto da página.
 - **Organizar páginas** — arraste para reordenar, duplique ou remova páginas.
 - **Girar páginas** — 90° para a esquerda ou para a direita.
+- **Editar o texto do PDF** — aba “Editar texto”: clique num parágrafo para mudar o texto,
+  a fonte, o tamanho, a cor, negrito/itálico/sublinhado e o alinhamento; mova, alargue ou apague
+  caixas e adicione parágrafos novos (também sobre imagens). O texto antigo é removido de verdade
+  e o novo continua selecionável. O texto editado usa fontes padrão (Helvetica, Times, Courier).
 - **Anotar** — caneta, marca-texto, retângulo, texto e borracha sobre a página.
 - **Selecionar páginas** — escolha só as páginas que vão para o novo arquivo.
 - **Qualidade original** — páginas de PDF são copiadas do arquivo de origem: o texto continua
@@ -67,3 +71,10 @@ Sem `STATIC_BASE`, o site é gerado para a raiz do domínio (`/`).
 - Tailwind CSS 4 e componentes [shadcn/ui](https://ui.shadcn.com/)
 - [PDF.js](https://mozilla.github.io/pdf.js/) para ler e renderizar PDFs
 - [pdf-lib](https://pdf-lib.js.org/) para montar o arquivo final
+- [MuPDF.js](https://mupdf.readthedocs.io/) (WebAssembly, num worker) para ler e remover o texto
+  na edição de texto — carregado só quando a aba “Editar texto” é aberta
+
+## Licença
+
+[AGPL-3.0-or-later](LICENSE). O app usa o MuPDF, distribuído sob a AGPL: quem publicar uma
+versão modificada do site precisa disponibilizar o código-fonte dela.

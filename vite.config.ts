@@ -19,7 +19,8 @@ const precacheManifest: Plugin = {
   generateBundle(_options, bundle) {
     if (this.environment.name !== "client") return;
     const files = Object.keys(bundle)
-      .filter((file) => !file.endsWith(".map"))
+      // O MuPDF (~10 MB, só usado na edição de texto) entra no cache quando for usado.
+      .filter((file) => !file.endsWith(".map") && !/mupdf-wasm.*\.wasm$/.test(file))
       .sort();
     this.emitFile({ type: "asset", fileName: "precache.json", source: JSON.stringify(files) });
   },
@@ -28,6 +29,10 @@ const precacheManifest: Plugin = {
 export default defineConfig({
   base,
   server: { port: 8080 },
+  // Worker da edição de texto: módulo ES (o MuPDF usa await no topo).
+  worker: { format: "es" },
+  // O MuPDF acha o próprio .wasm via import.meta.url: não pode ser pré-empacotado.
+  optimizeDeps: { exclude: ["mupdf"] },
   resolve: {
     // Usa os "paths" do tsconfig.json (ex.: "@/" → src/).
     tsconfigPaths: true,

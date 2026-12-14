@@ -11,6 +11,7 @@ import {
   Pencil,
   RotateCw,
   Sparkles,
+  Type,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -29,6 +30,11 @@ const FEATURES = [
     icon: <RotateCw />,
     title: "Girar páginas",
     description: "Corrija páginas de lado ou de cabeça para baixo.",
+  },
+  {
+    icon: <Type />,
+    title: "Editar texto",
+    description: "Corrija palavras, mude fontes e cores ou adicione parágrafos.",
   },
   {
     icon: <Pencil />,

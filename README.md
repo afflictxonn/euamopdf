@@ -20,7 +20,12 @@ sem enviar nada para servidor nenhum.
 - **Marcar e comentar** — aba “Marcar”: realce, sublinhado e tachado sobre o texto, caneta e
   marca-texto livres, retângulo, elipse, linha, seta, caixas de texto e comentários. Selecione
   para mover, mudar a cor ou apagar; tem desfazer próprio. Ao salvar, tudo vira anotação de
-  verdade do PDF (aparece e pode ser editada em qualquer leitor, como Acrobat ou o navegador).
+  verdade do PDF (aparece e pode ser editada em qualquer leitor, como Acrobat ou o navegador) e
+  continua editável no app: ao voltar à aba, as marcações salvas podem ser selecionadas, movidas
+  e apagadas. Anotações feitas por outros programas não são alteradas.
+- **OCR em páginas escaneadas** — numa página sem texto (escaneada ou imagem), a aba “Marcar”
+  oferece “Reconhecer texto”: o Tesseract roda no navegador e permite realçar, sublinhar e tachar
+  as palavras reconhecidas. A página não é enviada para nenhum servidor.
 - **Selecionar páginas** — escolha só as páginas que vão para o novo arquivo.
 - **Qualidade original** — páginas de PDF são copiadas do arquivo de origem: o texto continua
   selecionável e pesquisável, e o tamanho e a orientação são mantidos.
@@ -77,6 +82,9 @@ Sem `STATIC_BASE`, o site é gerado para a raiz do domínio (`/`).
 - [MuPDF.js](https://mupdf.readthedocs.io/) (WebAssembly, num worker) para ler e remover o texto
   na edição de texto e para gravar as anotações da aba “Marcar” — carregado só quando uma
   dessas abas é usada
+- [Tesseract.js](https://tesseract.projects.naptha.com/) (WebAssembly) para o OCR em português —
+  o motor e o idioma (~5 MB baixados) são servidos pelo próprio site em `ocr/<versão>/` e só são
+  baixados quando alguém usa o OCR
 
 ## Licença
 

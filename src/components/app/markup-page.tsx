@@ -2,7 +2,8 @@
 // (SVG em pontos do PDF). Aqui ficam os gestos: selecionar texto para realçar,
 // desenhar, criar formas, caixas de texto e comentários, mover e apagar.
 import { memo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { MessageSquare, Trash2 } from "lucide-react";
+import { Loader2, MessageSquare, ScanText, Sparkles, Trash2 } from "lucide-react";
+import type { OcrResult } from "@/lib/ocr";
 import type { PdfPage } from "@/lib/pdf";
 import { clientToPage, deltaToPage, type PagePoint } from "@/lib/page-geometry";
 import { CSS_FONTS } from "@/lib/text-edit/layout";
@@ -35,7 +36,19 @@ export type Tool =
 /** Estilo atual das ferramentas. */
 export type ToolStyle = { color: string; width: number; fill: boolean; size: number };
 
+/** Reconhecimento de texto (OCR) de uma página escaneada. */
+export type OcrState =
+  | { status: "running"; progress: number }
+  | { status: "done"; result: OcrResult }
+  | { status: "error" };
+
 type Props = {
+  /** Marcações já gravadas carregadas: dá para marcar. */
+  ready: boolean;
+  /** Página sem texto selecionável (imagem): realce só com OCR. */
+  textless: boolean;
+  ocr: OcrState | undefined;
+  onOcr: (page: PdfPage) => void;
   page: PdfPage;
   number: number;
   scale: number;
@@ -202,6 +215,10 @@ export const MarkupPage = memo(function MarkupPage({
   onEdit,
   onText,
   onSelectText,
+  ready,
+  textless,
+  ocr,
+  onOcr,
 }: Props) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [gesture, setGesture] = useState<Gesture | null>(null);
@@ -247,7 +264,7 @@ export const MarkupPage = memo(function MarkupPage({
   }
 
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    if (e.button !== 0 || !frameRef.current) return;
+    if (e.button !== 0 || !frameRef.current || !ready) return;
     if ((e.target as HTMLElement).closest("[data-markup-ui]")) return;
     const p = toPage(e);
     // Clicar fora do texto em edição só termina a edição (o blur grava).
@@ -490,6 +507,16 @@ export const MarkupPage = memo(function MarkupPage({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={() => setGesture(null)}
+      badges={
+        <PageBadges
+          page={page}
+          ready={ready}
+          textTool={tool === "highlight" || tool === "underline" || tool === "strike"}
+          textless={textless}
+          ocr={ocr}
+          onOcr={onOcr}
+        />
+      }
       onDoubleClick={(e) => {
         if (tool !== "select" || !frameRef.current) return;
         const hit = hitTest(toPage(e));
@@ -636,3 +663,88 @@ export const MarkupPage = memo(function MarkupPage({
     </PageFrame>
   );
 });
+
+/** Avisos sobre a página (em px da tela): carregando e OCR. */
+function PageBadges({
+  page,
+  ready,
+  textTool,
+  textless,
+  ocr,
+  onOcr,
+}: {
+  page: PdfPage;
+  ready: boolean;
+  textTool: boolean;
+  textless: boolean;
+  ocr: OcrState | undefined;
+  onOcr: (page: PdfPage) => void;
+}) {
+  if (!ready) {
+    return (
+      <span className="absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-white">
+        <Loader2 size={12} className="animate-spin" /> Carregando marcações...
+      </span>
+    );
+  }
+  if (!textless) return null;
+  if (ocr?.status === "done") {
+    return textTool ? (
+      <span
+        data-markup-ui
+        className="absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-emerald-600/90 px-2.5 py-1 text-[11px] font-semibold text-white shadow animate-in fade-in-0 zoom-in-95"
+      >
+        <Sparkles size={12} /> Texto reconhecido · {ocr.result.words.length} palavras
+      </span>
+    ) : null;
+  }
+  if (!textTool) return null;
+  const running = ocr?.status === "running";
+  const percent = running ? Math.round(ocr.progress * 100) : 0;
+  return (
+    <div
+      data-markup-ui
+      onPointerDown={(e) => e.stopPropagation()}
+      className="absolute left-1/2 top-4 z-10 w-[min(360px,calc(100%-2rem))] -translate-x-1/2 rounded-2xl border border-border bg-card/95 p-4 text-card-foreground shadow-2xl backdrop-blur animate-in fade-in-0 slide-in-from-top-2"
+    >
+      <div className="flex gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-md">
+          <ScanText size={20} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">Página escaneada</p>
+          <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
+            {ocr?.status === "error"
+              ? "Não foi possível reconhecer o texto. Tente de novo."
+              : "O texto é uma imagem. Reconheça o texto (OCR) para poder realçar, sublinhar e tachar."}
+          </p>
+        </div>
+      </div>
+      {running ? (
+        <div className="mt-3">
+          <div className="h-2 overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-sky-500 to-indigo-600 transition-[width] duration-300"
+              style={{ width: `${Math.max(4, percent)}%` }}
+            />
+          </div>
+          <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+            <Loader2 size={12} className="animate-spin" />
+            {percent < 30 ? "Preparando o reconhecimento..." : `Reconhecendo texto... ${percent}%`}
+          </p>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onOcr(page)}
+          className="shine mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-600 text-sm font-bold text-white shadow-md transition-all hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0"
+        >
+          <ScanText size={16} /> Reconhecer texto (OCR)
+        </button>
+      )}
+      <p className="mt-2 text-center text-[10px] text-muted-foreground">
+        Feito no seu navegador — a página não é enviada para nenhum servidor.
+      </p>
+    </div>
+  );
+}

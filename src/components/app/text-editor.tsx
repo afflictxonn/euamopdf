@@ -122,7 +122,9 @@ export function TextEditor({ pages, onApply, handleRef, startPageId }: Props) {
       for (const page of pages) {
         if (cancelled) return;
         const key = sourceKey(page);
-        if (loadedRef.current[page.id]?.sourceKey === key) continue;
+        const current = loadedRef.current[page.id];
+        // Uma leitura interrompida (a lista mudou no meio) é refeita.
+        if (current?.sourceKey === key && current.state.status !== "loading") continue;
         setLoaded((all) => ({
           ...all,
           [page.id]: { sourceKey: key, state: { status: "loading" } },

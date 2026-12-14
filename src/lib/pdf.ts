@@ -8,8 +8,6 @@ export type PdfPage = {
   name: string;
   /** Imagem renderizada da página (JPEG em data URL), usada na tela. */
   dataUrl: string;
-  /** Camada de anotações (PNG transparente do mesmo tamanho de dataUrl). */
-  overlay?: string | undefined;
   checked: boolean;
   /** Rotação extra aplicada pelo usuário, em graus (múltiplo de 90). */
   rotation: number;
@@ -205,16 +203,15 @@ export async function imageFileToPage(file: File): Promise<PdfPage> {
   }
 }
 
-/** Junta a página renderizada com a camada de anotações num JPEG. */
-async function flattenPage(page: PdfPage, scale = 1, quality = JPEG_QUALITY) {
-  if (!page.overlay && scale === 1 && quality === JPEG_QUALITY) return page.dataUrl;
+/** Imagem da página em JPEG, na escala e qualidade pedidas. */
+async function pageJpeg(page: PdfPage, scale = 1, quality = JPEG_QUALITY) {
+  if (scale === 1 && quality === JPEG_QUALITY) return page.dataUrl;
   const base = await loadImage(page.dataUrl);
   const { canvas, ctx } = create2d(
     Math.max(1, Math.round(base.width * scale)),
     Math.max(1, Math.round(base.height * scale)),
   );
   ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
-  if (page.overlay) ctx.drawImage(await loadImage(page.overlay), 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/jpeg", quality);
 }
 
@@ -302,23 +299,10 @@ async function buildPdf(lib: PdfLib, cache: SourceCache, pages: PdfPage[], quali
     const original = page.source ? copied.get(page.source.docId)?.shift() : undefined;
     if (original) {
       const r0 = normalizeAngle(original.getRotation().angle);
-      if (page.overlay) {
-        // A camada foi desenhada sobre a página já girada por r0; desfaz esse
-        // giro para posicioná-la no sistema de coordenadas da página.
-        const image = await out.embedPng(page.overlay);
-        const { x, y, width: w, height: h } = original.getCropBox();
-        const placement = {
-          0: { x, y, width: w, height: h },
-          90: { x: x + w, y, width: h, height: w },
-          180: { x: x + w, y: y + h, width: w, height: h },
-          270: { x, y: y + h, width: h, height: w },
-        }[r0] ?? { x, y, width: w, height: h };
-        original.drawImage(image, { ...placement, rotate: degrees(r0) });
-      }
       original.setRotation(degrees(normalizeAngle(r0 + page.rotation)));
       out.addPage(original);
     } else {
-      const image = await out.embedJpg(await flattenPage(page, raster?.scale, raster?.quality));
+      const image = await out.embedJpg(await pageJpeg(page, raster?.scale, raster?.quality));
       const target = out.addPage([page.width, page.height]);
       target.drawImage(image, { x: 0, y: 0, width: page.width, height: page.height });
       target.setRotation(degrees(page.rotation));

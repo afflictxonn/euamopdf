@@ -88,3 +88,12 @@ export function moveMarkup(m: Markup, dx: number, dy: number): Markup {
       return { ...m, at: p(m.at) };
   }
 }
+
+/** Marcações do app lidas de uma página do PDF (para editar de novo). */
+export type PageMarkups = {
+  markups: Markup[];
+  /** A página tem texto selecionável (senão, só com OCR). */
+  hasText: boolean;
+  /** A página sem as marcações do app (só quando há marcações). */
+  stripped?: Uint8Array;
+};

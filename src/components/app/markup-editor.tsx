@@ -23,12 +23,13 @@ import {
   Undo2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { PdfPage } from "@/lib/pdf";
 import { useHistory } from "@/lib/use-history";
 import { ensurePdfSource } from "@/lib/page-source";
-import { selectText } from "@/lib/text-edit/client";
+import { readMarkups, selectText } from "@/lib/text-edit/client";
+import { recognizePage, selectOcr } from "@/lib/ocr";
+import { renderPdfPage, type PdfPage } from "@/lib/pdf";
 import { moveMarkup, type Markup, type Point } from "@/lib/markup/types";
-import { MarkupPage, type Tool, type ToolStyle } from "@/components/app/markup-page";
+import { MarkupPage, type OcrState, type Tool, type ToolStyle } from "@/components/app/markup-page";
 import { ViewerShell } from "@/components/app/viewer/viewer-shell";
 
 type Icon = ComponentType<{ className?: string; size?: number }>;
@@ -122,11 +123,81 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
   );
   const [saving, setSaving] = useState("");
   const [error, setError] = useState("");
+  // Marcações já gravadas em cada página (base) e a imagem da página sem elas.
+  const [info, setInfo] = useState<Record<string, PageInfo>>({});
+  const infoRef = useRef(info);
+  infoRef.current = info;
+  const [ocr, setOcr] = useState<Record<string, OcrState>>({});
+  const ocrRef = useRef(ocr);
+  ocrRef.current = ocr;
 
-  const count = useMemo(() => Object.values(all).reduce((n, list) => n + list.length, 0), [all]);
+  // O histórico guarda só as páginas mexidas; as outras usam a base.
+  const listOf = useCallback(
+    (cur: AllMarkups, pageId: string) => cur[pageId] ?? infoRef.current[pageId]?.base ?? EMPTY,
+    [],
+  );
+  const dirtyIds = useMemo(
+    () =>
+      new Set(
+        Object.entries(all)
+          .filter(([id, list]) => list !== info[id]?.base)
+          .map(([id]) => id),
+      ),
+    [all, info],
+  );
+  const count = dirtyIds.size;
   const selectedMarkup = selected
-    ? all[selected.pageId]?.find((m) => m.id === selected.id)
+    ? listOf(all, selected.pageId).find((m) => m.id === selected.id)
     : undefined;
+
+  // --- Marcações já gravadas (uma página de cada vez, em ordem) --------------
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      for (const page of pages) {
+        if (cancelled) return;
+        const key = sourceKey(page);
+        const current = infoRef.current[page.id];
+        if (current?.key === key && current.status !== "loading") continue;
+        setInfo((all) => ({
+          ...all,
+          [page.id]: { key, status: "loading", base: EMPTY, hasText: true },
+        }));
+        let entry: PageInfo;
+        try {
+          const source = await ensurePdfSource(page);
+          const read = await readMarkups(source.docId, source.index);
+          const display = read.stripped
+            ? (await renderPdfPage(read.stripped, 0)).dataUrl
+            : undefined;
+          entry = { key, status: "ready", base: read.markups, display, hasText: read.hasText };
+        } catch (err) {
+          console.error(err);
+          entry = { key, status: "error", base: EMPTY, hasText: true };
+        }
+        if (cancelled) return;
+        setInfo((all) => ({ ...all, [page.id]: entry }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [pages]);
+
+  // Página que mudou de origem (desfazer, outra aba...): as alterações dela caem.
+  useEffect(() => {
+    const stale = Object.keys(all).filter((id) => {
+      const page = pages.find((p) => p.id === id);
+      const entry = info[id];
+      return !page || !entry || entry.key !== sourceKey(page) || entry.status !== "ready";
+    });
+    if (!stale.length) return;
+    update((cur) => {
+      const next = { ...cur };
+      for (const id of stale) delete next[id];
+      return next;
+    });
+  }, [all, info, pages, update]);
 
   // Estilo mostrado na barra: o da marcação selecionada ou o da ferramenta.
   const style: ToolStyle = {
@@ -153,8 +224,8 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
   const patchMarkup = useCallback(
     (pageId: string, id: string, fn: (m: Markup) => Markup | null) => {
       update((cur) => {
-        const list = cur[pageId];
-        if (!list?.some((m) => m.id === id)) return cur;
+        const list = listOf(cur, pageId);
+        if (!list.some((m) => m.id === id)) return cur;
         const next = list.flatMap((m) => {
           if (m.id !== id) return [m];
           const out = fn(m);
@@ -163,7 +234,7 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
         return { ...cur, [pageId]: next };
       });
     },
-    [update],
+    [listOf, update],
   );
 
   // --- Ações vindas das páginas ---------------------------------------------
@@ -174,9 +245,9 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
         setSelected(null);
         return;
       }
-      update((cur) => ({ ...cur, [pageId]: [...(cur[pageId] ?? []), markup] }));
+      update((cur) => ({ ...cur, [pageId]: [...listOf(cur, pageId), markup] }));
     },
-    [update],
+    [listOf, update],
   );
 
   const onSelect = useCallback((pageId: string, id: string | null) => {
@@ -229,7 +300,7 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
       if (current?.id === id && current.draft) {
         if (empty) return;
         const markup = fit(current.draft);
-        update((cur) => ({ ...cur, [pageId]: [...(cur[pageId] ?? []), markup] }));
+        update((cur) => ({ ...cur, [pageId]: [...listOf(cur, pageId), markup] }));
         setSelected({ pageId, id });
         return;
       }
@@ -240,12 +311,30 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
         return fit(m);
       });
     },
-    [patchMarkup, update],
+    [listOf, patchMarkup, update],
   );
 
   const onSelectText = useCallback(async (page: PdfPage, a: Point, b: Point) => {
+    // Página escaneada com OCR feito: seleciona as palavras reconhecidas.
+    const recognized = ocrRef.current[page.id];
+    if (recognized?.status === "done") return selectOcr(recognized.result, a, b);
     const source = await ensurePdfSource(page);
     return selectText(source.docId, source.index, a, b);
+  }, []);
+
+  // --- OCR (páginas escaneadas) ------------------------------------------------
+  const onOcr = useCallback((page: PdfPage) => {
+    const state = ocrRef.current[page.id];
+    if (state?.status === "running" || state?.status === "done") return;
+    const set = (next: OcrState) => setOcr((all) => ({ ...all, [page.id]: next }));
+    set({ status: "running", progress: 0 });
+    const image = infoRef.current[page.id]?.display ?? page.dataUrl;
+    recognizePage(page, image, (progress) => set({ status: "running", progress }))
+      .then((result) => set({ status: "done", result }))
+      .catch((err: unknown) => {
+        console.error(err);
+        set({ status: "error" });
+      });
   }, []);
 
   // --- Estilo ------------------------------------------------------------------
@@ -303,7 +392,7 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
 
   // --- Salvar / descartar ------------------------------------------------------
   const save = useCallback(async () => {
-    const work = pages.filter((page) => all[page.id]?.length);
+    const work = pages.filter((page) => dirtyIds.has(page.id));
     if (!work.length) return;
     setSaving("Salvando marcações...");
     setError("");
@@ -314,7 +403,7 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
       for (const [i, page] of work.entries()) {
         setSaving(`Salvando página ${i + 1} de ${work.length}...`);
         const source = await ensurePdfSource(page);
-        updated.set(page.id, await applyMarkups(page, source, all[page.id]!));
+        updated.set(page.id, await applyMarkups(page, source, listOf(all, page.id), true));
       }
       history.reset({});
       setSelected(null);
@@ -326,7 +415,7 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
     } finally {
       setSaving("");
     }
-  }, [all, history, onApply, pages]);
+  }, [all, dirtyIds, history, listOf, onApply, pages]);
 
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -538,7 +627,7 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
           </span>
         ) : count > 0 ? (
           <span className="text-xs text-muted-foreground">
-            {count} {count === 1 ? "marcação" : "marcações"}
+            {count} {count === 1 ? "página alterada" : "páginas alteradas"}
           </span>
         ) : null}
         <Button size="sm" variant="ghost" onClick={discard} disabled={!count || busy}>
@@ -582,26 +671,35 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
     </>
   );
 
-  const dirtyPages = new Set(
-    Object.entries(all)
-      .filter(([, list]) => list.length)
-      .map(([id]) => id),
-  );
+  // A página é mostrada sem as marcações já gravadas (elas viram editáveis).
+  const shownPages = useMemo(() => {
+    const map = new Map<string, PdfPage>();
+    for (const page of pages) {
+      const display = info[page.id]?.display;
+      map.set(page.id, display ? { ...page, dataUrl: display } : page);
+    }
+    return map;
+  }, [pages, info]);
 
   return (
     <ViewerShell
       pages={pages}
       toolbar={toolbar}
       banner={banner}
-      dirtyPages={dirtyPages}
+      dirtyPages={dirtyIds}
       startPageId={startPageId}
       renderPage={(page, index, scale) => {
-        const list = all[page.id] ?? EMPTY;
+        const list = listOf(all, page.id);
         const draft = editing?.pageId === page.id ? editing.draft : undefined;
+        const pageInfo = info[page.id];
         return (
           <MarkupPage
             key={page.id}
-            page={page}
+            page={shownPages.get(page.id) ?? page}
+            ready={pageInfo?.status === "ready" || pageInfo?.status === "error"}
+            textless={pageInfo?.status === "ready" && !pageInfo.hasText}
+            ocr={ocr[page.id]}
+            onOcr={onOcr}
             number={index + 1}
             scale={scale}
             tool={tool}
@@ -624,3 +722,19 @@ export function MarkupEditor({ pages, onApply, handleRef, startPageId }: Props) 
 }
 
 const EMPTY: Markup[] = [];
+
+type PageInfo = {
+  /** Origem da página quando foi lida (muda ao salvar ou desfazer). */
+  key: string;
+  status: "loading" | "ready" | "error";
+  /** Marcações do app já gravadas no PDF. */
+  base: Markup[];
+  /** Imagem da página sem essas marcações. */
+  display?: string | undefined;
+  hasText: boolean;
+};
+
+const sourceKey = (page: PdfPage) =>
+  page.source
+    ? `${page.source.docId}:${page.source.index}`
+    : `img:${page.id}:${page.dataUrl.length}`;

@@ -4,8 +4,10 @@
 //   áreas indicadas (sem tarja preta; imagens e desenhos ficam intactos).
 // - select: áreas do texto entre dois pontos (seleção para realçar).
 // - annotate: copia a página para um PDF novo com as marcações como anotações.
+// - markups: lê as marcações feitas pelo app (para editar de novo) e devolve
+//   a página sem elas, para mostrar por baixo das marcações editáveis.
 import type * as Mupdf from "mupdf";
-import type { Markup, Point, Quad } from "../markup/types";
+import type { Markup, PageMarkups, Point, Quad } from "../markup/types";
 import { NOTE_SIZE } from "../markup/types";
 import type { FontFamily, PageText, Paragraph, Rect, TextAlign, TextBlock, TextRun } from "./types";
 
@@ -13,11 +15,12 @@ export type WorkerRequest = { id: number; docId: string; bytes?: Uint8Array; ind
   | { op: "extract" }
   | { op: "redact"; rects: Rect[] }
   | { op: "select"; a: Point; b: Point }
-  | { op: "annotate"; markups: Markup[] }
+  | { op: "annotate"; markups: Markup[]; replace: boolean }
+  | { op: "markups" }
 );
 
 export type WorkerResponse =
-  | { id: number; ok: true; result: PageText | Uint8Array | Quad[] }
+  | { id: number; ok: true; result: PageText | Uint8Array | Quad[] | PageMarkups }
   | { id: number; ok: false; error: string; code?: "password" | "missing" };
 
 class CodedError extends Error {
@@ -349,8 +352,121 @@ function rgb(hex: string): [number, number, number] {
 
 const TEXT_MARKS = { highlight: "Highlight", underline: "Underline", strike: "StrikeOut" } as const;
 
-function annotate(src: Mupdf.PDFDocument, index: number, markups: Markup[]) {
+// --- Marcações do app ---------------------------------------------------------
+
+const AUTHOR = "EuAmoPDF";
+/** Chave no dicionário da anotação com a marcação original (JSON). */
+const DATA_KEY = "EuAmoPDFMarkup";
+
+function isOwn(annot: Mupdf.PDFAnnotation) {
+  try {
+    return annot.getAuthor() === AUTHOR;
+  } catch {
+    return false;
+  }
+}
+
+const sameRect = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - (b[i] ?? 0)) < 0.5);
+
+let readCount = 0;
+
+/** Marcação a partir da anotação: o JSON guardado, ou a geometria atual. */
+function readMarkup(annot: Mupdf.PDFAnnotation): Markup | null {
+  const bounds = annot.getBounds();
+  try {
+    const raw = annot.getObject().get(DATA_KEY);
+    if (raw.isString()) {
+      const { bounds: saved, ...markup } = JSON.parse(raw.asString()) as Markup & {
+        bounds?: number[];
+      };
+      // Se outro leitor mexeu na anotação, vale a geometria atual.
+      if (saved && sameRect(saved, bounds)) return markup as Markup;
+    }
+  } catch {
+    // JSON ausente ou estragado: lê a geometria.
+  }
+  const id = `pdf-${++readCount}`;
+  const color = hex(annot.getColor());
+  switch (annot.getType()) {
+    case "Highlight":
+      return { id, color, kind: "highlight", quads: annot.getQuadPoints() as Quad[] };
+    case "Underline":
+      return { id, color, kind: "underline", quads: annot.getQuadPoints() as Quad[] };
+    case "StrikeOut":
+      return { id, color, kind: "strike", quads: annot.getQuadPoints() as Quad[] };
+    case "Ink":
+      return {
+        id,
+        color,
+        kind: "ink",
+        paths: annot.getInkList() as Point[][],
+        width: annot.getBorderWidth(),
+        opacity: annot.getOpacity(),
+      };
+    case "Square":
+    case "Circle": {
+      const fill = annot.getInteriorColor();
+      return {
+        id,
+        color,
+        kind: annot.getType() === "Square" ? "rect" : "ellipse",
+        rect: annot.getRect() as Rect,
+        width: annot.getBorderWidth(),
+        fill: fill.length ? hex(fill) : null,
+      };
+    }
+    case "Line": {
+      const [a, b] = annot.getLine() as Point[];
+      if (!a || !b) return null;
+      const arrow = annot.getLineEndingStyles().end !== "None";
+      return { id, color, kind: arrow ? "arrow" : "line", a, b, width: annot.getBorderWidth() };
+    }
+    case "FreeText": {
+      const da = annot.getDefaultAppearance();
+      return {
+        id,
+        kind: "textbox",
+        color: hex(da.color),
+        size: da.size,
+        rect: annot.getRect() as Rect,
+        text: annot.getContents(),
+      };
+    }
+    case "Text": {
+      const [x, y] = annot.getRect();
+      return { id, color, kind: "note", at: [x ?? 0, y ?? 0], text: annot.getContents() };
+    }
+    default:
+      return null;
+  }
+}
+
+function readMarkups(doc: Mupdf.PDFDocument, index: number): PageMarkups {
+  const page = doc.loadPage(index) as Mupdf.PDFPage;
+  const markups: Markup[] = [];
+  for (const annot of page.getAnnotations()) {
+    if (!isOwn(annot)) continue;
+    const markup = readMarkup(annot);
+    if (markup) markups.push(markup);
+  }
+  const stext = page.toStructuredText("preserve-whitespace");
+  const hasText = stext.asText().trim().length > 0;
+  stext.destroy();
+  page.destroy();
+  if (!markups.length) return { markups, hasText };
+  // A página sem as marcações do app, para mostrar por baixo das editáveis.
+  const { out, page: copy } = copyPage(doc, index);
+  for (const annot of copy.getAnnotations()) if (isOwn(annot)) copy.deleteAnnotation(annot);
+  copy.update();
+  copy.destroy();
+  return { markups, hasText, stripped: save(out) };
+}
+
+function annotate(src: Mupdf.PDFDocument, index: number, markups: Markup[], replace: boolean) {
   const { out, page } = copyPage(src, index);
+  // Regravando: as marcações antigas do app saem (a lista já inclui as que ficam).
+  if (replace)
+    for (const annot of page.getAnnotations()) if (isOwn(annot)) page.deleteAnnotation(annot);
   const now = new Date();
   for (const m of markups) {
     let annot: Mupdf.PDFAnnotation;
@@ -396,10 +512,14 @@ function annotate(src: Mupdf.PDFDocument, index: number, markups: Markup[]) {
         break;
     }
     if (m.kind !== "textbox") annot.setColor(rgb(m.color));
-    annot.setAuthor("EuAmoPDF");
+    annot.setAuthor(AUTHOR);
     annot.setCreationDate(now);
     annot.setModificationDate(now);
     annot.update();
+    // Guarda a marcação para poder editá-la de novo no app.
+    annot
+      .getObject()
+      .put(DATA_KEY, out.newString(JSON.stringify({ ...m, bounds: annot.getBounds() })));
   }
   page.update();
   page.destroy();
@@ -412,7 +532,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   try {
     await ready;
     const doc = openDoc(req.docId, req.bytes);
-    let result: PageText | Uint8Array | Quad[];
+    let result: PageText | Uint8Array | Quad[] | PageMarkups;
     switch (req.op) {
       case "extract":
         result = extract(doc, req.index);
@@ -424,7 +544,10 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         result = select(req.docId, doc, req.index, req.a, req.b);
         break;
       case "annotate":
-        result = annotate(doc, req.index, req.markups);
+        result = annotate(doc, req.index, req.markups, req.replace);
+        break;
+      case "markups":
+        result = readMarkups(doc, req.index);
         break;
     }
     res = { id: req.id, ok: true, result };
@@ -438,5 +561,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   }
   if (res.ok && res.result instanceof Uint8Array) {
     self.postMessage(res, { transfer: [res.result.buffer] });
+  } else if (res.ok && "stripped" in res.result && res.result.stripped) {
+    self.postMessage(res, { transfer: [res.result.stripped.buffer] });
   } else self.postMessage(res);
 };

@@ -2,7 +2,7 @@
 // primeira vez que a edição de texto é usada.
 import { getSourceBytes } from "@/lib/pdf";
 import type { WorkerRequest, WorkerResponse } from "./mupdf.worker";
-import type { Markup, Point, Quad } from "@/lib/markup/types";
+import type { Markup, Point, Quad, PageMarkups } from "@/lib/markup/types";
 import type { PageText, Rect } from "./types";
 
 export class TextEditError extends Error {
@@ -81,9 +81,17 @@ export function selectText(docId: string, index: number, a: Point, b: Point) {
   return send<Quad[]>({ op: "select", docId, index, a, b });
 }
 
-/** PDF de uma página: a página `index` com as marcações como anotações. */
-export function annotatePage(docId: string, index: number, markups: Markup[]) {
-  return send<Uint8Array>({ op: "annotate", docId, index, markups });
+/**
+ * PDF de uma página: a página `index` com as marcações como anotações.
+ * Com `replace`, as marcações do app que já estavam na página saem antes.
+ */
+export function annotatePage(docId: string, index: number, markups: Markup[], replace: boolean) {
+  return send<Uint8Array>({ op: "annotate", docId, index, markups, replace });
+}
+
+/** Marcações do app já gravadas na página, para editar de novo. */
+export function readMarkups(docId: string, index: number) {
+  return send<PageMarkups>({ op: "markups", docId, index });
 }
 
 /** PDF de uma página: a página `index` sem o texto das áreas dadas. */

@@ -8,8 +8,10 @@ export async function applyMarkups(
   page: PdfPage,
   source: { docId: string; index: number },
   markups: Markup[],
+  /** Troca as marcações do app que já estavam na página pelas de `markups`. */
+  replace: boolean,
 ): Promise<PdfPage> {
-  const bytes = await annotatePage(source.docId, source.index, markups);
+  const bytes = await annotatePage(source.docId, source.index, markups, replace);
   const docId = addSource(bytes);
   const rendered = await renderPdfPage(bytes, 0);
   return { ...page, ...rendered, source: { docId, index: 0 } };
